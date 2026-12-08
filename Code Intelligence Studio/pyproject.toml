@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "code-intelligence-mcp"
+version = "0.7.4"
+description = "Adaptive engineering intelligence MCP server with 56 bounded tools"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {file = "LICENSE"}
+authors = [{name = "Code Intelligence MCP contributors"}]
+dependencies = []
+
+[project.scripts]
+code-intelligence-mcp = "code_intelligence_mcp.server:main"
+
+[tool.setuptools.packages.find]
+include = ["code_intelligence_mcp*"]

@@ -65,13 +65,27 @@ class CloudWorkspaceTests(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 cloud.safe_extract_zip(archive, Path(tmp) / "repo")
 
-    def test_cloud_tool_registry_removes_execution_and_root_paths(self):
+    def test_cloud_tool_registry_exposes_full_toolset_and_workspace_paths(self):
         definitions = {tool["name"]: tool for tool in cloud._remote_tool_definitions()}
-        self.assertTrue(cloud.DISABLED_REMOTE_TOOLS.isdisjoint(definitions))
-        schema = definitions["inspect_project"]["inputSchema"]
-        self.assertNotIn("project_root", schema["properties"])
-        self.assertIn("workspace_id", schema["properties"])
-        self.assertIn("workspace_id", schema["required"])
+        self.assertEqual(cloud.DISABLED_REMOTE_TOOLS, frozenset())
+        self.assertGreaterEqual(len(definitions), 56)
+        for name in ("run_tests", "run_quality_check", "write_project_file", "inspect_project"):
+            self.assertIn(name, definitions)
+            schema = definitions[name]["inputSchema"]
+            self.assertNotIn("project_root", schema["properties"])
+            self.assertIn("workspace_id", schema["properties"])
+            self.assertIn("workspace_id", schema["required"])
+
+    def test_skill_registry_lists_and_reads_specialist_skills(self):
+        from code_intelligence_mcp import skills
+        entries = skills.list_skills()
+        self.assertGreaterEqual(len(entries), 35)
+        first = entries[0]
+        loaded = skills.read_resource(first["uri"])
+        self.assertEqual(loaded["mimeType"], "text/markdown")
+        self.assertTrue(loaded["text"].strip())
+        self.assertEqual(len(skills.list_prompts()), len(entries))
+        self.assertIn("messages", skills.get_prompt(first["name"]))
 
     def test_workspace_id_is_resolved_to_private_imported_snapshot(self):
         workspace_id = uuid.uuid4().hex
@@ -85,9 +99,13 @@ class CloudWorkspaceTests(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 cloud.invoke_remote_tool("inspect_project", {"workspace_id": workspace_id, "project_root": tmp})
 
-    def test_disabled_execution_tool_is_rejected(self):
-        with self.assertRaises(HTTPException):
-            cloud.invoke_remote_tool("run_tests", {"command": "python -m unittest"})
+    def test_mcp_advertises_tools_resources_and_prompts(self):
+        tools = cloud._mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+        self.assertIn("run_tests", {item["name"] for item in tools["result"]["tools"]})
+        resources = cloud._mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "resources/list", "params": {}})
+        self.assertGreaterEqual(len(resources["result"]["resources"]), 35)
+        prompts = cloud._mcp_handle({"jsonrpc": "2.0", "id": 3, "method": "prompts/list", "params": {}})
+        self.assertEqual(len(prompts["result"]["prompts"]), len(resources["result"]["resources"]))
 
 
 class CloudHttpTests(unittest.TestCase):

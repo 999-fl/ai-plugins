@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast, hashlib, os, re, subprocess, tempfile
 from pathlib import Path
 from typing import Any
-from . import core, advanced, memory, failure_triage, call_graph, project_audit
+from . import core, advanced, memory, failure_triage, call_graph, project_audit, quality_audit
 
 MAX_RESULTS=200
 MAX_OUTPUT=16000
@@ -136,10 +136,11 @@ def _schema(fields:dict[str,str])->dict[str,Any]:
     return {'type':'object','properties':props,'required':required}
 
 def list_tools()->list[dict[str,Any]]:
-    return core.list_tools()+[{'name':n,'description':EXTRA_DESCRIPTIONS[n],'inputSchema':_schema(EXTRA_SCHEMAS[n])} for n in EXTRA_FUNCTIONS]+advanced.list_tools()+memory.list_tools()+failure_triage.list_tools()+call_graph.list_tools()+project_audit.list_tools()
+    return core.list_tools()+[{'name':n,'description':EXTRA_DESCRIPTIONS[n],'inputSchema':_schema(EXTRA_SCHEMAS[n])} for n in EXTRA_FUNCTIONS]+advanced.list_tools()+memory.list_tools()+failure_triage.list_tools()+call_graph.list_tools()+project_audit.list_tools()+quality_audit.list_tools()
 
 def call_tool(name:str,arguments:dict[str,Any]|None=None)->Any:
     if name in project_audit.FUNCTIONS: return project_audit.call_tool(name,arguments)
+    if name in quality_audit.FUNCTIONS: return quality_audit.call_tool(name,arguments)
     if name in EXTRA_FUNCTIONS: return core._safe(EXTRA_FUNCTIONS[name](**(arguments or {})))
     if name in memory.TOOL_FUNCTIONS: return memory.call_tool(name,arguments)
     if name in failure_triage.TOOL_FUNCTIONS: return failure_triage.call_tool(name,arguments)

@@ -395,7 +395,7 @@ try {
                 if ($packagedSkills -lt 100) { Fail "The generated ZIP contains only $packagedSkills skills." }
             }
             finally { $archiveCheck.Dispose() }
-            Write-Host "Plugin ZIP: $pluginZip ($($packagedSkills) skills)" -ForegroundColor Green
+            Write-Host ("Plugin ZIP: {0} ({1} skills)" -f $pluginZip, $packagedSkills) -ForegroundColor Green
         }
         catch {
             Write-Warning "The cloud service is deployed, but plugin ZIP packaging failed: $($_.Exception.Message)"

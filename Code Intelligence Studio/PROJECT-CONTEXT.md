@@ -43,7 +43,7 @@ A connected remote service should be usable from Windows, Android and other supp
 
 The target is **at least 100 independently useful MCP tools AND at least 100 independently useful specialist skills**.
 
-These are two separate minimums. They must never be reported as 100 combined or as a single combined total. The reviewed repository currently has 80 registered MCP tools and 45 individual SKILL.md files.
+These are two separate minimums. They must never be reported as 100 combined or as a single combined total. The repository now has 108 registered MCP tools and 105 individual SKILL.md files; both independent minimum targets are met in source.
 
 Quality rules:
 - Each tool must be callable through MCP, have a clear name, description, valid input schema, bounded behaviour and a real implementation.
@@ -256,7 +256,7 @@ project_tree, file_inventory, find_todos, inspect_test_layout, inspect_python_im
 **orchestration.py — 12 composite engineering checks**
 inspect_ci_security, inspect_sql_migrations, inspect_lockfile_alignment, inspect_test_quality, inspect_environment_contract, inspect_web_accessibility, inspect_dead_code_candidates, inspect_release_readiness, inspect_large_files, inspect_migration_inventory, inspect_i18n_parity, inspect_project_health.
 
-The total is 12 + 8 + 17 + 5 + 1 + 1 + 24 + 12 = 80. The registry count is a source-code inventory, not proof that all future target functionality exists or that every tool has been live-tested in a deployed instance.
+**quality_audit.py — 28 additional bounded read-only quality/security diagnostics**\n\nThe total is 12 + 8 + 17 + 5 + 1 + 1 + 24 + 12 + 28 = 108. The registry count is a source-code inventory, not proof that all future target functionality exists or that every tool has been live-tested in a deployed instance.
 
 ### 4.3 What the existing tools actually do
 
@@ -298,7 +298,7 @@ Important limitations:
 - Therefore it must not be described as durable cloud memory today.
 - No refresh token or secret should be stored in the database or OneDrive folder.
 
-## 5. The 45 current specialist skills
+## 5. The 105 current specialist skills
 
 The reviewed branch contains 45 SKILL.md files, dynamically discoverable by skills.py:
 
@@ -348,7 +348,7 @@ The reviewed branch contains 45 SKILL.md files, dynamically discoverable by skil
 44. tool-orchestration
 45. workflow-customisation
 
-The end target is 100+ real specialist skills. New skills should fill genuine capability gaps, not duplicate these with slightly different wording. Skills should guide the model on when to use tools, evidence required, workflows, safety boundaries, verification, outputs and common failure modes.
+The live repository now contains 105 specialist skills. The independent 100+ skills target is met in source. New skills should fill genuine capability gaps, not duplicate these with slightly different wording. Skills should guide the model on when to use tools, evidence required, workflows, safety boundaries, verification, outputs and common failure modes.
 
 ## 6. Repository changes and design decisions already present
 
@@ -380,8 +380,8 @@ These must be checked and resolved before declaring the project ready:
 | Area | State | What is actually present |
 |---|---|---|
 | Local MCP STDIO | Implemented in source | JSON-RPC MCP server and local tool/skill registries |
-| Registered MCP tools | Implemented in source | 80 registered tools; target is 100+ |
-| Specialist skills | Implemented in source | 45 SKILL.md folders exposed through resources/prompts; target is 100+ |
+| Registered MCP tools | Implemented in source | 108 registered tools; independent 100+ target met; CI verification pending |
+| Specialist skills | Implemented in source | 105 SKILL.md folders exposed through resources/prompts; independent 100+ target met; CI verification pending |
 | Cloud FastAPI/PWA | Implemented in source | Login, workspace import, tools/skills APIs and POST /mcp |
 | GitHub repository import | Implemented in source | Repository listing/import and bounded ZIP extraction |
 | Azure hosting template | Present, not deployed | Consumption Container Apps Bicep and Docker image design |

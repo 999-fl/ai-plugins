@@ -1,30 +1,27 @@
 ---
 name: application-configuration-review
-description: "Inventory configuration sources, precedence, defaults, validation and secret handling. Compare code references with templates and deployment manifests. Ensure unsafe defaults fail closed, required values are validated at startup, and examples contain placeholders only. Never reveal live values; test missing, malformed and conflicting configuration."
+description: "Make application configuration predictable, validated, secure and environment-aware."
 ---
 
-# Application configuration review
+# Application Configuration Review
 
-## When to use
-Use this specialist workflow when a task materially involves application configuration review. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose and scope
+Make application configuration predictable, validated, secure and environment-aware.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to gather
+Inventory environment variables, config files, defaults, precedence, secret sources, feature flags, deployment manifests and runtime reload behavior. Identify settings that are silently ignored or differ across environments.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Specialist procedure
+Define types, allowed ranges, required/optional status, safe defaults and startup validation. Keep secrets out of diagnostics, avoid implicit production fallbacks, reject unknown critical values and document restart requirements for non-reloadable settings.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification matrix
+Test missing values, malformed types, invalid URLs, boundary values, conflicting sources, secret redaction, development/production parity and configuration migration. Verify the effective configuration without printing secret values.
+
+## Required handoff
+Deliver a setting-by-setting contract, failure behavior, migration notes and redacted validation output. Never log raw configuration objects containing credentials.
+
+## Guardrails
+- Distinguish observed facts from assumptions and unresolved questions.
+- Prefer reversible, minimal changes and preserve user-owned work.
+- Do not expose credentials, private data or internal reasoning in output or logs.
+- Do not claim runtime, production, compliance or security verification unless the relevant check was actually performed.

@@ -38,6 +38,8 @@ from . import __version__
 from . import server as local_server
 from . import skills as skill_registry
 from . import oauth as oauth_server
+from . import onedrive as onedrive_store
+from . import memory as memory_store
 
 APP_NAME = "Code Intelligence Studio"
 SESSION_COOKIE = "cis_session"
@@ -651,6 +653,69 @@ async def add_workspace(request: FastAPIRequest):
         body.get("ref"),
         body.get("token"),
     )
+
+
+@app.get("/api/onedrive/status")
+async def onedrive_status(request: FastAPIRequest):
+    _require_ui_session(request)
+    return await run_in_threadpool(onedrive_store.onedrive_status)
+
+
+@app.post("/api/onedrive/verify")
+async def onedrive_verify(request: FastAPIRequest):
+    _require_ui_session(request)
+    _check_same_origin(request)
+
+    def verify_storage() -> dict[str, Any]:
+        store = onedrive_store._client()
+        status = store.status()
+        structure = store.ensure_structure()
+        marker_path = "system/verify-" + secrets.token_urlsafe(12) + ".json"
+        marker = secrets.token_urlsafe(32).encode("utf-8")
+        try:
+            store.write_file(marker_path, marker, create_only=True)
+            if not hmac.compare_digest(store.read_file(marker_path), marker):
+                raise HTTPException(status_code=503, detail="OneDrive encrypted storage round-trip failed.")
+        finally:
+            try:
+                store.delete_file(marker_path)
+            except ValueError:
+                pass
+
+        check_id = uuid.uuid4().hex
+        with closing(oauth_server._connect()) as database:
+            database.execute("CREATE TABLE IF NOT EXISTS cis_storage_verification (id TEXT PRIMARY KEY, checked_at INTEGER NOT NULL)")
+            database.execute("INSERT INTO cis_storage_verification VALUES (?, ?)", (check_id, int(time.time())))
+        with closing(oauth_server._connect()) as database:
+            found = database.execute("SELECT id FROM cis_storage_verification WHERE id = ?", (check_id,)).fetchone()
+            if found is None:
+                raise HTTPException(status_code=503, detail="Encrypted OAuth state did not survive a OneDrive database reopen.")
+            database.execute("DELETE FROM cis_storage_verification WHERE id = ?", (check_id,))
+
+        project = "cis-storage-verification"
+        saved = memory_store.MemoryStore().save(
+            "Temporary CIS OneDrive storage verification record.",
+            category="handover", project=project, importance=1, source="installer verification",
+        )
+        found_memory = memory_store.MemoryStore().search("temporary CIS OneDrive storage verification", project=project)
+        if not any(item["memory_id"] == saved["memory_id"] for item in found_memory["memories"]):
+            raise HTTPException(status_code=503, detail="Encrypted OneDrive memory did not survive a database reopen.")
+        memory_store.MemoryStore().delete(saved["memory_id"])
+        memory_stats = memory_store.MemoryStore().stats()
+        if not memory_stats.get("encrypted"):
+            raise HTTPException(status_code=503, detail="Memory database is not using encrypted OneDrive persistence.")
+
+        return {
+            "verified": True,
+            "account": status["account"],
+            "app_folder": structure["folder"],
+            "folders_created": structure["created"],
+            "oauth_database": "encrypted OneDrive SQLite round-trip passed",
+            "memory_database": "encrypted OneDrive SQLite round-trip passed",
+            "temporary_file": "written, read and deleted",
+        }
+
+    return await run_in_threadpool(verify_storage)
 
 
 @app.get("/api/tools")

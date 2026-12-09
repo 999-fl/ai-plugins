@@ -1,30 +1,27 @@
 ---
 name: performance-benchmark-design
-description: "Define workload, environment, warmup, sample size, metrics and baseline before testing. Measure throughput, latency distribution, memory and CPU. Avoid comparing unlike environments. Include correctness checks and regression thresholds; do not infer performance from code appearance."
+description: "Design benchmarks that measure representative behavior and resist misleading variance."
 ---
 
-# Performance benchmark design
+# Performance Benchmark Design
 
-## When to use
-Use this specialist workflow when a task materially involves performance benchmark design. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Design benchmarks that measure representative behavior and resist misleading variance.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Define workload model, request distribution, input sizes, concurrency, warm/cold state, environment, hardware, compiler/runtime and success criteria before collecting data.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Separate throughput, latency, memory, CPU and tail behavior. Control warmup, sample count, background noise, data generation, cache state and statistical comparison. Include a baseline and meaningful negative controls.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Repeat runs, report distributions/confidence, test realistic and stress workloads, profile bottlenecks and verify output correctness. Track regressions against stable thresholds rather than one lucky run.
+
+## Deliverables
+Deliver benchmark harness, environment manifest, raw results, analysis and limitations. Do not compare results from materially different runners or workloads.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

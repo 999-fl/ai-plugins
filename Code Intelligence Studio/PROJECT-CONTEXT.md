@@ -43,7 +43,7 @@ A connected remote service should be usable from Windows, Android and other supp
 
 The target is **at least 100 independently useful MCP tools AND at least 100 independently useful specialist skills**.
 
-These are two separate minimums. They must never be reported as 100 combined or as a single combined total. The repository now has 108 registered MCP tools and 105 individual SKILL.md files; both independent minimum targets are met in source.
+These are two separate minimums. They must never be reported as 100 combined or as a single combined total. The repository now has 114 registered MCP tools and 105 individual SKILL.md files; both independent minimum targets are met in source.
 
 Quality rules:
 - Each tool must be callable through MCP, have a clear name, description, valid input schema, bounded behaviour and a real implementation.
@@ -256,7 +256,7 @@ project_tree, file_inventory, find_todos, inspect_test_layout, inspect_python_im
 **orchestration.py — 12 composite engineering checks**
 inspect_ci_security, inspect_sql_migrations, inspect_lockfile_alignment, inspect_test_quality, inspect_environment_contract, inspect_web_accessibility, inspect_dead_code_candidates, inspect_release_readiness, inspect_large_files, inspect_migration_inventory, inspect_i18n_parity, inspect_project_health.
 
-**quality_audit.py — 28 additional bounded read-only quality/security diagnostics**\n\nThe total is 12 + 8 + 17 + 5 + 1 + 1 + 24 + 12 + 28 = 108. The registry count is a source-code inventory, not proof that all future target functionality exists or that every tool has been live-tested in a deployed instance.
+**quality_audit.py — 28 additional bounded read-only quality/security diagnostics**\n\nThe total is 12 + 8 + 17 + 5 + 1 + 1 + 24 + 12 + 28 + 6 = 114. The registry count is a source-code inventory, not proof that all future target functionality exists or that every tool has been live-tested in a deployed instance.
 
 ### 4.3 What the existing tools actually do
 
@@ -618,3 +618,14 @@ Do not call the project complete until all of these gates pass.
 ---
 
 **Canonical reminder:** Build a genuinely useful, remote, secure, persistent engineering-intelligence MCP service that ChatGPT can use from supported devices, backed by GitHub for code, Azure for tightly capped compute and a separate OneDrive account for durable data. Keep the out-of-pocket cost at £0.00, provide one-run Windows setup, and independently exceed 100 real tools and 100 real skills. Never claim OAuth, OneDrive persistence, live deployment, installer automation or completion until the code and live acceptance tests prove it.
+
+
+### 4.7 OneDrive app-folder integration — 6 tools
+
+The `onedrive.py` module provides six bounded MCP operations: `onedrive_status`, `onedrive_ensure_structure`, `onedrive_list_files`, `onedrive_read_file`, `onedrive_write_file` and `onedrive_delete_file`. It uses Microsoft Graph delegated access to the application-specific OneDrive folder only. The connected Microsoft account is independent of the Azure subscription account.
+
+The provider encrypts the rotated OneDrive refresh token, the OAuth SQLite database and the cloud memory SQLite database with AES-GCM using a key derived from `APP_SECRET` before writing them to OneDrive. A bootstrap refresh token is held separately as an Azure Container Apps secret. On cold start the service redeems that bootstrap token, retrieves the newest encrypted refresh token from the app folder and resumes. Microsoft documents that refresh tokens are replaced on use but old refresh tokens are not immediately revoked; the bootstrap credential can nevertheless expire or be revoked, in which case the owner must reconnect. Do not log or expose it.
+
+Cloud memory now uses an encrypted SQLite file in `memory/memory.sqlite3.enc` when OneDrive credentials are configured. OAuth client registrations, pending codes and refresh-token hashes use an encrypted SQLite file in `system/oauth-state.sqlite3.enc`. Both databases are synchronized through a per-file process lock and written back to OneDrive when the connection closes. This is a single-replica design; do not increase replicas without distributed locking and conflict-safe database semantics.
+
+The installer and live Microsoft Graph tests are still outstanding. The Azure template defaults `oauthStatePersistent=false`; the installer must test account identity, app-folder creation, encrypted read/write, OAuth database round-trip and memory round-trip before deploying a second revision with this flag true. GitHub CI uses mocked provider tests and does not prove a live OneDrive account connection. Imported GitHub workspaces are still held in the container's local workspace directory and need OneDrive snapshot persistence before they are durable.

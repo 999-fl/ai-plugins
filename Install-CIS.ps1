@@ -257,6 +257,8 @@ try {
     $account = Invoke-RestMethod -Method Get -Uri 'https://graph.microsoft.com/v1.0/me?$select=id,displayName,userPrincipalName,mail' -Headers $graphHeaders -TimeoutSec 60
     Write-Host "Connected OneDrive identity: $($account.displayName) ($($account.userPrincipalName))" -ForegroundColor Green
     if ($installState -and $account.id -ne $installState.OneDriveAccountId) { Fail "This installation is linked to a different OneDrive account. Refusing to switch storage identities." }
+    $accountConfirmation = Read-Host "Type USE-THIS-ONEDRIVE-ACCOUNT to store CIS data in this account"
+    if ($accountConfirmation -cne "USE-THIS-ONEDRIVE-ACCOUNT") { Fail "OneDrive account was not explicitly confirmed." }
     $null = Invoke-RestMethod -Method Get -Uri "https://graph.microsoft.com/v1.0/me/drive/special/approot" -Headers $graphHeaders -TimeoutSec 60
 
     $ownerPasswordSecure = Read-Host "Set the private Code Intelligence Studio owner password (14+ characters)" -AsSecureString
@@ -310,6 +312,34 @@ try {
 
         Write-Step "Enabling OAuth only after durable storage verification"
         Deploy-CIS $template $image $ownerPassword $appSecret $clientId $oneDriveTokens.refresh_token $origin $true
+        $postRevisionStorage = Invoke-RestMethod -Method Post -Uri "$origin/api/onedrive/verify" -WebSession $session -ContentType "application/json" -Body "{}" -TimeoutSec 180
+        if (-not $postRevisionStorage.verified -or -not $postRevisionStorage.oauth_database -or -not $postRevisionStorage.memory_database) {
+            Fail "OneDrive persistence did not survive the final Container App revision."
+        }
+        $resourceMetadata = Invoke-RestMethod -Method Get -Uri "$origin/.well-known/oauth-protected-resource" -TimeoutSec 60
+        if ($resourceMetadata.resource -ne $origin -or $origin -notin $resourceMetadata.authorization_servers) {
+            Fail "Protected-resource metadata does not identify the deployed MCP origin."
+        }
+        $authorizationMetadata = Invoke-RestMethod -Method Get -Uri "$origin/.well-known/oauth-authorization-server" -TimeoutSec 60
+        if ($authorizationMetadata.issuer -ne $origin -or "S256" -notin $authorizationMetadata.code_challenge_methods_supported -or -not $authorizationMetadata.client_id_metadata_document_supported) {
+            Fail "OAuth authorization-server metadata is incomplete or inconsistent."
+        }
+        $mcpHeaders = @{ Accept = "application/json, text/event-stream" }
+        $initializeBody = @{ jsonrpc = "2.0"; id = 1; method = "initialize"; params = @{} } | ConvertTo-Json -Depth 8
+        $initialize = Invoke-RestMethod -Method Post -Uri "$origin/mcp" -Headers $mcpHeaders -ContentType "application/json" -Body $initializeBody -TimeoutSec 60
+        if (-not $initialize.result.serverInfo.name) { Fail "MCP initialize did not return server information." }
+        $listBody = @{ jsonrpc = "2.0"; id = 2; method = "tools/list"; params = @{} } | ConvertTo-Json -Depth 8
+        $toolList = Invoke-RestMethod -Method Post -Uri "$origin/mcp" -Headers $mcpHeaders -ContentType "application/json" -Body $listBody -TimeoutSec 60
+        $toolCount = @($toolList.result.tools).Count
+        if ($toolCount -lt 100) { Fail "The deployed MCP endpoint exposes only $toolCount tools; at least 100 are required." }
+        $securedToolCount = 0
+        foreach ($tool in @($toolList.result.tools)) {
+            if (@($tool._meta.securitySchemes | Where-Object { $_.type -eq "oauth2" }).Count -gt 0) { $securedToolCount++ }
+        }
+        if ($securedToolCount -lt 100) { Fail "Only $securedToolCount MCP tools advertise OAuth security schemes." }
+        $challengeBody = @{ jsonrpc = "2.0"; id = 3; method = "tools/call"; params = @{ name = "memory_stats"; arguments = @{} } } | ConvertTo-Json -Depth 8
+        $challengeResponse = Invoke-RestMethod -Method Post -Uri "$origin/mcp" -Headers $mcpHeaders -ContentType "application/json" -Body $challengeBody -TimeoutSec 60
+        if (-not $challengeResponse.result._meta.'mcp/www_authenticate') { Fail "Unauthenticated MCP tool calls do not expose ChatGPT's OAuth challenge metadata." }
         $health = Invoke-RestMethod -Method Get -Uri "$origin/api/health" -TimeoutSec 180
         if (-not $health.mcp_enabled) { Fail "The service deployed but MCP OAuth is not enabled. Do not connect it to ChatGPT yet." }
 

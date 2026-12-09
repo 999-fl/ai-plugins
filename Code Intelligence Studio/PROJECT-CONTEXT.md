@@ -679,3 +679,12 @@ Repeated per-file commits initially triggered redundant push-based CI and contai
 - Both workflows use branch-scoped concurrency groups with cancellation enabled to limit overlapping work.
 
 This is intended to avoid repeated container publication during development while retaining an exact-source validation/build gate for installation. Verify the current workflow files and latest Actions runs before release.
+
+
+## 16. Installer verification and remaining external step — 2026-12-09
+
+The installer now requires explicit confirmation of the displayed OneDrive identity before using the app folder. After the final Azure revision is deployed, it rechecks OneDrive encrypted OAuth/memory persistence, validates protected-resource and authorization-server metadata, initializes MCP, confirms at least 100 listed tools with OAuth security schemes, and verifies the per-tool `mcp/www_authenticate` challenge. It then produces the plugin ZIP with the deployed MCP URL and verifies the ZIP contains both manifests and at least 100 skills.
+
+The installer does not complete the ChatGPT browser OAuth callback on the user's behalf. The remaining user-owned step is to add the deployed HTTPS MCP URL through ChatGPT's supported web connection flow and complete OAuth consent. Mobile-client availability must be confirmed on the actual ChatGPT Android app; the separate CIS PWA is Android-friendly.
+
+Recovery note: the installer currently stores its APP_SECRET in a DPAPI-protected per-user/per-machine state file and Azure Container Apps secret. The user must securely preserve the installer state or recovery material; losing both the local DPAPI state and the deployed Azure secret can make existing encrypted OneDrive data unrecoverable. This is a known operational recovery limitation to address before long-term production use.

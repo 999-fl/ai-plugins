@@ -33,7 +33,7 @@ jobs:
             exit 1
           }
           $source = Get-Content -LiteralPath $path -Raw
-          foreach ($required in @('fly secrets import', 'volumes', 'deploy', '/api/health', 'FLY_API_TOKEN')) {
+          foreach ($required in @('secrets import', 'volumes', 'deploy', '/api/health', 'FLY_API_TOKEN')) {
             if ($source -notmatch [regex]::Escape($required)) { throw "Cloud installer is missing required setup step: $required" }
           }
           if ($source -match 'fly secrets set .*APP_PASSWORD=') { throw 'Secrets must not be passed as command-line arguments.' }

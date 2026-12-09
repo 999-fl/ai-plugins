@@ -1,0 +1,59 @@
+# Remote MCP OAuth and one-run installer
+
+## Acceptance criteria
+
+The hosted `/mcp` endpoint must not accept a fixed, manually configured bearer secret. It must use OAuth access tokens issued through a standards-compliant authorization server. The HTTP Authorization header will still be `Bearer`; that is the normal transport for OAuth access tokens and is not the legacy fixed-token design.
+
+## ChatGPT compatibility contract
+
+Implement and verify all of the following before marking the server ChatGPT-ready:
+
+1. HTTPS-only canonical resource identifier.
+2. `GET /.well-known/oauth-protected-resource` (RFC 9728), advertising the exact MCP resource and authorization-server issuer.
+3. OAuth authorization-server metadata (RFC 8414) with issuer, authorization endpoint, token endpoint, S256 PKCE, and supported token-endpoint client-auth methods.
+4. OAuth 2.1 authorization-code grant with PKCE S256. Echo the exact `resource` parameter from authorization request through token request and bind it to the issued token audience.
+5. Prefer ChatGPT Client ID Metadata Documents (CIMD), validate the fetched metadata document, and allow only redirect URIs declared by that document. Do not accept arbitrary client IDs or redirect URLs. Add DCR only if a tested ChatGPT client path requires it.
+6. Short-lived access tokens, refresh-token rotation and revocation, secure code storage, single-use authorization codes, expiry checks and replay protection.
+7. Validate every MCP access token's signature, issuer, audience, expiry, not-before and required scope. Invalid tokens return HTTP 401 with a `WWW-Authenticate` header pointing at protected-resource metadata.
+8. Every protected MCP tool includes `_meta.securitySchemes: [{type: "oauth2", scopes: ["cis:tools"]}]`. Auth failures surfaced as tool errors include `_meta["mcp/www_authenticate"]` as required by ChatGPT's tool-level linking flow.
+9. Never log authorization codes, access tokens, refresh tokens, passwords, or OneDrive refresh credentials.
+10. Tests cover happy path, PKCE mismatch, wrong audience/resource, wrong issuer, expired token, replayed code, refresh rotation, revoked token, bad CIMD document, unlisted redirect URI, and missing scopes.
+
+## Identity and OneDrive separation
+
+- Azure is only the compute host and does not determine which OneDrive account is used.
+- OneDrive must use a separate Microsoft OAuth authorization-code + PKCE connection, with delegated `Files.ReadWrite.AppFolder` permission.
+- Persist OneDrive refresh credentials encrypted with a key held in the host's secret configuration, never inside OneDrive itself.
+- The OneDrive user can be a personal Microsoft account different from the Azure subscription owner.
+- The first-run UI must display the signed-in Microsoft account and require confirmation before creating `Apps/Code Intelligence Studio`.
+- Do not request whole-drive permissions when app-folder permission is sufficient.
+- Use Graph delta/ETag support, resumable uploads for large files, bounded retries, and explicit conflict handling. A write is not "saved" until Graph confirms it.
+- OneDrive is the durable store; local container storage is a bounded cache only. Keep an offline queue bounded and fail visibly rather than silently dropping writes.
+
+## One-run Windows installation
+
+Provide `Install-CIS.ps1` as the single entry point. It should:
+
+1. Check Windows PowerShell 5.1+ or PowerShell 7, internet access, and required CLI availability.
+2. Offer to install missing Azure CLI and GitHub CLI using their official Microsoft/GitHub installers. Never install from third-party mirrors.
+3. Open the browser for the owner to sign in to Azure and GitHub; never request passwords in the script or chat.
+4. Verify the selected Azure subscription is the intended Azure for Students offer. Stop unless the user explicitly confirms the subscription's spending limit is enabled and they will not upgrade to Pay-As-You-Go. A budget alert is not accepted as a hard cap.
+5. Check the repository and branch, enable GitHub Actions permissions, and configure GitHub OIDC federation so no long-lived Azure client secret is needed.
+6. Build/publish the container through GitHub Actions, deploy only the approved Consumption resources, and output the HTTPS MCP URL.
+7. Open the Microsoft consent page for the separate OneDrive account, verify the connected identity, and create the app folder.
+8. Run live health, OAuth discovery, OAuth authorization/PKCE, MCP initialize/tools/list, OneDrive write/read, restart-recovery, and billing-configuration checks.
+9. Stop on any unsupported plan, unverified spending limit, paid add-on, missing HTTPS, OAuth failure, or storage failure. No fallback host, paid tier, or automatic subscription upgrade.
+
+The installer must be idempotent, support `-WhatIf`, redact secrets, avoid writing credentials to logs, and provide a rollback command that deletes only resources it created after confirmation.
+
+## External prerequisites that cannot be eliminated
+
+- An Azure for Students subscription that belongs to the project owner, with its spending limit still enabled.
+- GitHub repository access and permission to configure Actions/OIDC.
+- A public HTTPS endpoint (Azure Container Apps supplies a hostname; no separate tunnel is needed for this hosting design).
+- A Microsoft Entra app registration for delegated OneDrive app-folder access, or an approved Microsoft identity platform app registration created during setup.
+- ChatGPT account/workspace/surface eligibility for custom remote MCP connections.
+
+## Release gate
+
+Do not label the ZIP "one-click" or the MCP endpoint "ChatGPT-compatible" until the acceptance tests above pass against a live HTTPS deployment and the exact OpenAI callback URI shown in the connector setup. Never substitute a static bearer token for missing OAuth functionality.

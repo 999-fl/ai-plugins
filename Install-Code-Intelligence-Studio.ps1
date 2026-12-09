@@ -172,7 +172,18 @@ try {
         $tunnelId = Show-TextInput -Title 'OpenAI Secure MCP Tunnel' -Prompt 'Enter your existing Tunnel ID from OpenAI Platform.'
         if ($null -eq $tunnelId) { return }
         $tunnelId = $tunnelId.Trim()
-        if ($tunnelId -match '^tunnel_(?:[a-z0-9]{32}|[a-z0-9]{4}_[a-z0-9]{32})
+        if ($tunnelId -match '^tunnel_(?:[a-z0-9]{32}|[a-z0-9]{4}_[a-z0-9]{32})$') { break }
+        Show-Message 'Tunnel ID format is invalid. Copy the complete lowercase tunnel_ ID from OpenAI Platform and try again.' 'Invalid Tunnel ID' 'Warning'
+    }
+
+    while ($true) {
+        $apiKey = Show-TextInput -Title 'OpenAI runtime API key' -Prompt 'Paste a Runtime API key with Tunnels Read + Use permission. Do NOT use an admin key. The entry is masked and stored using Windows DPAPI.' -Secret $true
+        if ($null -eq $apiKey) { return }
+        $apiKey = $apiKey.Trim()
+        if ($apiKey.Length -ge 20 -and $apiKey -notmatch '\s') { break }
+        $apiKey = $null
+        Show-Message 'The runtime API key is empty or contains whitespace. Paste the complete key again.' 'Invalid runtime key' 'Warning'
+    }
 
     $folderDialog = New-Object System.Windows.Forms.FolderBrowserDialog
     $folderDialog.Description = 'Choose the source-code project folder Code Intelligence Studio may inspect.'

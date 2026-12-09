@@ -88,16 +88,12 @@ class ProjectAuditTests(unittest.TestCase):
             "Use this specialist workflow when a task materially involves" in body
             for body in bodies
         ))
-        specialist_bodies = [
-            body for body in bodies
-            if "## Purpose" in body
-            and ("## Specialist procedure" in body or "## Domain procedure" in body)
-        ]
-        self.assertGreaterEqual(len(specialist_bodies), 61)
-        self.assertTrue(all(
-            "## Verification" in body and "## Deliverables" in body
-            for body in specialist_bodies
-        ))
+        specialist_names = ["accessibility-engineering","android-application-architecture","api-design-review","api-performance-review","application-configuration-review","application-logging-review","application-security-architecture","architecture-decision-records","async-concurrency-review","authentication-authorization-review","backup-recovery-engineering","build-system-engineering","cache-design-review","cis-onboarding","cloud-cost-engineering","cloud-deployment-review","code-generation-quality","database-index-review","database-transaction-design","dependency-upgrade-planning","desktop-application-security","event-driven-architecture","feature-flag-engineering","file-upload-security","frontend-state-management","git-branching-release-workflow","github-actions-engineering","graphql-api-review","http-protocol-debugging","incident-postmortem","integration-contract-testing","ios-application-architecture","javascript-module-architecture","kubernetes-security-review","latency-budget-design","legacy-code-modernization","linux-service-hardening","mobile-offline-first-design","network-boundary-review","oauth-protocol-review","observability-engineering","open-source-license-review","package-publishing-engineering","performance-benchmark-design","privacy-data-minimization","python-api-design","python-packaging-review","rate-limit-design","release-artifact-verification","repository-migration-planning","resilience-chaos-testing","rest-api-security","supply-chain-provenance","system-design-interview","test-data-management","test-flakiness-investigation","threat-modeling-workshop","typescript-type-system-review","ui-form-validation","web-performance-audit","webhook-security"]
+        for name in specialist_names:
+            body = skills.get_skill(name)["content"]
+            self.assertIn("## Verification", body, name)
+            self.assertIn("## Deliverables", body, name)
+
 
     def test_tool_dispatch_and_project_metrics(self):
         metrics = project_audit.call_tool("project_metrics", {"project_root": str(self.root)})

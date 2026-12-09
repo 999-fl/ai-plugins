@@ -8,7 +8,7 @@
   The installer refuses subscriptions without an explicitly enabled spending limit.
   It never upgrades billing or selects a paid fallback.
 #>
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string]$Repository = "999-fl/ai-plugins",
     [string]$Branch = "feat/azure-students-zero-cost",
@@ -148,6 +148,12 @@ function Deploy-CIS(
         Invoke-Native "az" @("deployment", "group", "create", "--name", ("cis-" + [guid]::NewGuid().ToString("N").Substring(0, 8)), "--resource-group", $ResourceGroup, "--template-file", $Template, "--parameters", ("@" + $parameterFile), "--output", "none")
     }
     finally { Remove-Item $parameterFile -Force -ErrorAction SilentlyContinue }
+}
+
+if ($WhatIfPreference) {
+    Write-Host "WhatIf: no packages will be installed, no sign-ins will be initiated, no GitHub package visibility will change, and no Azure resources will be created."
+    Write-Host "Planned flow: verify GitHub and Azure for Students spendingLimit=On; publish the pinned GHCR image; authenticate the separate OneDrive account; deploy Consumption Container Apps; verify encrypted OneDrive OAuth/memory/workspace state; then enable MCP OAuth."
+    return
 }
 
 try {

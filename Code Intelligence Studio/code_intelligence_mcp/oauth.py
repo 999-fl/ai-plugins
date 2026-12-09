@@ -14,6 +14,8 @@ import json
 import os
 import secrets
 import sqlite3
+import tempfile
+import threading
 import time
 import uuid
 from contextlib import closing
@@ -70,25 +72,105 @@ def is_ready() -> bool:
     if (
         os.environ.get("CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT", "").strip().lower() != "true"
         or len(os.environ.get("APP_SECRET", "")) < 32
+        or not os.environ.get("ONEDRIVE_CLIENT_ID")
+        or not os.environ.get("ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN")
     ):
         return False
     try:
         _origin()
-        _db_path()
         return True
     except (HTTPException, OSError):
         return False
 
 
-def _connect() -> sqlite3.Connection:
-    path = _db_path()
+_ONEDRIVE_DB_LOCK = threading.Lock()
+
+
+class _SyncedConnection:
+    """Serialize OAuth SQLite access and persist the database file into OneDrive."""
+
+    def __init__(self, connection: sqlite3.Connection, store: Any, path: Path):
+        object.__setattr__(self, "_connection", connection)
+        object.__setattr__(self, "_store", store)
+        object.__setattr__(self, "_path", path)
+        object.__setattr__(self, "_closed", False)
+
+    def __getattr__(self, name: str):
+        return getattr(self._connection, name)
+
+    def __setattr__(self, name: str, value: Any):
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._connection, name, value)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        try:
+            self._connection.commit()
+            self._connection.close()
+            self._store.write_file("system/oauth-state.sqlite3", self._path.read_bytes())
+        finally:
+            try:
+                self._path.unlink(missing_ok=True)
+            finally:
+                object.__setattr__(self, "_closed", True)
+                _ONEDRIVE_DB_LOCK.release()
+
+
+def _open_sqlite(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=10, isolation_level=None)
     connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout=10000")
+    connection.execute("PRAGMA journal_mode=DELETE")
+    connection.execute("PRAGMA synchronous=FULL")
     try:
         path.chmod(0o600)
     except OSError:
         pass
-    connection.execute("PRAGMA busy_timeout=10000")
+    return connection
+
+
+def _connect() -> sqlite3.Connection | _SyncedConnection:
+    # Explicit database paths are reserved for local development and tests. A
+    # deployed instance uses the encrypted OneDrive app-folder state file.
+    if os.environ.get("CODE_INTELLIGENCE_OAUTH_DB"):
+        path = _db_path()
+        connection = _open_sqlite(path)
+    elif os.environ.get("ONEDRIVE_CLIENT_ID") and os.environ.get("ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN"):
+        from .onedrive import OneDriveAppFolder, OneDriveError
+        _ONEDRIVE_DB_LOCK.acquire()
+        path = Path(tempfile.gettempdir()) / ("cis-oauth-" + hashlib.sha256(_origin().encode()).hexdigest()[:16] + ".sqlite3")
+        try:
+            store = OneDriveAppFolder()
+            store.ensure_folder("system")
+            try:
+                saved = store.read_file("system/oauth-state.sqlite3")
+            except OneDriveError as exc:
+                if "HTTP 404" not in str(exc):
+                    raise
+                saved = b""
+            path.unlink(missing_ok=True)
+            if saved:
+                path.write_bytes(saved)
+            connection = _open_sqlite(path)
+            synced = _SyncedConnection(connection, store, path)
+            _initialize_schema(synced)
+            return synced
+        except Exception:
+            path.unlink(missing_ok=True)
+            _ONEDRIVE_DB_LOCK.release()
+            raise
+    else:
+        path = _db_path()
+        connection = _open_sqlite(path)
+    _initialize_schema(connection)
+    return connection
+
+
+def _initialize_schema(connection: Any) -> None:
     connection.executescript("""
         CREATE TABLE IF NOT EXISTS oauth_clients (
             client_id TEXT PRIMARY KEY,
@@ -129,7 +211,6 @@ def _connect() -> sqlite3.Connection:
     connection.execute("DELETE FROM oauth_requests WHERE expires_at < ?", (now,))
     connection.execute("DELETE FROM oauth_codes WHERE expires_at < ?", (now,))
     connection.execute("DELETE FROM oauth_refresh_tokens WHERE expires_at < ?", (now,))
-    return connection
 
 
 def _hash(value: str) -> str:

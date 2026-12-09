@@ -1,30 +1,27 @@
 ---
 name: ui-form-validation
-description: "Map client and server validation rules, required fields, accessible errors and submission state. Treat client validation as usability only; repeat all security-relevant checks server-side. Test empty, malformed, boundary and duplicate submissions. Preserve entered data on recoverable errors."
+description: "Make form validation accessible, consistent and resistant to invalid or ambiguous submissions."
 ---
 
-# UI form validation
+# Ui Form Validation
 
-## When to use
-Use this specialist workflow when a task materially involves ui form validation. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Make form validation accessible, consistent and resistant to invalid or ambiguous submissions.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Inventory fields, constraints, server rules, input types, dependent fields, async validation, error placement, focus behavior and submit lifecycle.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Define normalization, required/optional semantics, locale-aware formats, cross-field rules, server authority, duplicate-submit protection and safe error messages. Never rely solely on client-side validation.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Test empty, malformed, boundary, Unicode, pasted, autofill, keyboard, screen-reader, async race, server rejection and repeated submit cases. Ensure errors persist until corrected and are associated with fields.
+
+## Deliverables
+Deliver field contract, validation matrix, accessible error behavior and client/server tests. Do not expose internal validation details or treat hidden fields as trusted.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

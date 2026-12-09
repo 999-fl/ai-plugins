@@ -12,10 +12,6 @@ param appPassword string
 @description('Session signing secret; use at least 32 random characters.')
 param appSecret string
 
-@secure()
-@description('MCP bearer token; use at least 32 random characters. OAuth is not implemented yet.')
-param mcpAccessToken string
-
 @description('Unique, globally available Container Apps environment name.')
 param environmentName string
 
@@ -47,10 +43,6 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'app-secret'
           value: appSecret
-        }
-        {
-          name: 'mcp-access-token'
-          value: mcpAccessToken
         }
       ]
       ingress: {
@@ -95,8 +87,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
               secretRef: 'app-secret'
             }
             {
-              name: 'MCP_ACCESS_TOKEN'
-              secretRef: 'mcp-access-token'
+              name: 'PUBLIC_ORIGIN'
+              value: 'https://${app.properties.configuration.ingress.fqdn}'
             }
           ]
         }

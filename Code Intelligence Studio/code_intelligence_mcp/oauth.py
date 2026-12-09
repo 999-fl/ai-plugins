@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import httpx
 import json
 import os
 import secrets
@@ -28,6 +29,10 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 router = APIRouter()
 SCOPE = "cis:tools"
+OFFLINE_SCOPE = "offline_access"
+TOKEN_SCOPES = SCOPE + " " + OFFLINE_SCOPE
+CIMD_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+CIMD_CACHE_TTL = 300
 ACCESS_TTL = 600
 CODE_TTL = 300
 REFRESH_TTL = 60 * 60 * 24 * 30
@@ -169,10 +174,56 @@ def _allowed_redirect(uri: str) -> bool:
         return False
     if parsed.hostname != "chatgpt.com" or parsed.port not in (None, 443):
         return False
-    return parsed.path == "/connector_platform_oauth_redirect" or parsed.path.startswith("/connector/oauth/")
+    return parsed.path == "/connector_platform_oauth_redirect" or bool(
+        re.fullmatch(r"/connector/oauth/[A-Za-z0-9_-]{8,128}", parsed.path)
+    )
 
 
-def _client(client_id: str) -> sqlite3.Row:
+def _cimd_client(client_id: str) -> dict[str, Any]:
+    if len(client_id) > 2048:
+        raise HTTPException(status_code=400, detail="Invalid OAuth client metadata URL.")
+    parsed = urlsplit(client_id)
+    allowed_path = parsed.path == "/oauth/client.json" or bool(
+        re.fullmatch(r"/oauth/[A-Za-z0-9_-]{8,128}/client.json", parsed.path)
+    )
+    if (parsed.scheme != "https" or parsed.hostname != "chatgpt.com" or parsed.port not in (None, 443)
+            or parsed.username or parsed.password or parsed.query or parsed.fragment or not allowed_path):
+        raise HTTPException(status_code=400, detail="Only ChatGPT's documented CIMD URLs are accepted.")
+    cached = CIMD_CACHE.get(client_id)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    try:
+        response = httpx.get(client_id, headers={"Accept": "application/json"},
+                             timeout=5.0, follow_redirects=False)
+        if response.status_code != 200 or len(response.content) > 16_384:
+            raise ValueError("metadata response")
+        metadata = response.json()
+    except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="ChatGPT client metadata could not be retrieved.") from exc
+    redirects = metadata.get("redirect_uris") if isinstance(metadata, dict) else None
+    methods = metadata.get("token_endpoint_auth_methods_supported") if isinstance(metadata, dict) else None
+    grants = metadata.get("grant_types") if isinstance(metadata, dict) else None
+    responses = metadata.get("response_types") if isinstance(metadata, dict) else None
+    if (metadata.get("client_id") != client_id
+            or not isinstance(redirects, list) or not 1 <= len(redirects) <= 5
+            or not all(isinstance(uri, str) and _allowed_redirect(uri) for uri in redirects)
+            or not isinstance(methods, list) or "none" not in methods
+            or not isinstance(grants, list) or "authorization_code" not in grants
+            or not isinstance(responses, list) or "code" not in responses):
+        raise HTTPException(status_code=400, detail="ChatGPT client metadata does not meet the supported public-client contract.")
+    client = {
+        "client_id": client_id,
+        "client_name": str(metadata.get("client_name") or "ChatGPT")[:120],
+        "redirect_uris": json.dumps(redirects),
+        "created_at": 0,
+    }
+    CIMD_CACHE[client_id] = (time.monotonic() + CIMD_CACHE_TTL, client)
+    return client
+
+
+def _client(client_id: str) -> Any:
+    if client_id.startswith("https://chatgpt.com/oauth/"):
+        return _cimd_client(client_id)
     with closing(_connect()) as db:
         row = db.execute("SELECT * FROM oauth_clients WHERE client_id = ?", (client_id,)).fetchone()
     if row is None:
@@ -255,7 +306,7 @@ async def protected_resource_metadata():
     return {
         "resource": origin,
         "authorization_servers": [origin],
-        "scopes_supported": [SCOPE],
+        "scopes_supported": [SCOPE, OFFLINE_SCOPE],
         "resource_documentation": origin,
     }
 
@@ -271,11 +322,12 @@ async def authorization_server_metadata():
         "registration_endpoint": origin + "/oauth2/register",
         "revocation_endpoint": origin + "/oauth2/revoke",
         "token_endpoint_auth_methods_supported": ["none"],
+        "token_endpoint_auth_method": "none",
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "response_types_supported": ["code"],
         "code_challenge_methods_supported": ["S256"],
         "scopes_supported": [SCOPE],
-        "client_id_metadata_document_supported": False,
+        "client_id_metadata_document_supported": True,
     }
 
 
@@ -307,7 +359,7 @@ async def register_client(request: Request):
         "client_id": client_id, "client_name": name, "redirect_uris": redirects,
         "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
         "token_endpoint_auth_method": "none", "client_id_issued_at": int(time.time()),
-        "client_secret_expires_at": 0, "scope": SCOPE,
+        "client_secret_expires_at": 0, "scope": TOKEN_SCOPES,
     }, status_code=201, headers={"Cache-Control": "no-store"})
 
 
@@ -331,8 +383,9 @@ async def authorize(request: Request):
         if query.get("resource") != _origin():
             raise HTTPException(status_code=400, detail="OAuth resource must match the canonical MCP origin.")
         scope = query.get("scope", "")
-        if SCOPE not in scope.split():
-            raise HTTPException(status_code=400, detail="The cis:tools scope is required.")
+        requested_scopes = scope.split()
+        if SCOPE not in requested_scopes or OFFLINE_SCOPE not in requested_scopes:
+            raise HTTPException(status_code=400, detail="Both cis:tools and offline_access scopes are required.")
         state = query.get("state", "")
         if not state or len(state) > 1024:
             raise HTTPException(status_code=400, detail="OAuth state is required.")

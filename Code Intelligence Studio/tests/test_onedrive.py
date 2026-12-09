@@ -30,6 +30,36 @@ class OneDriveProviderTests(unittest.TestCase):
             self.assertEqual(tool["inputSchema"]["type"], "object")
         self.assertIn("expected_etag", onedrive.TOOL_SCHEMAS["onedrive_write_file"])
 
+    def test_encrypted_sqlite_round_trip_to_remote_file(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        remote = {}
+        store = object.__new__(onedrive.OneDriveAppFolder)
+        store.secret = "s" * 48
+
+        def read_file(path):
+            if path not in remote:
+                raise onedrive.OneDriveError("Microsoft Graph request failed with HTTP 404.")
+            return store.decrypt_blob(remote[path], "test-database")
+
+        def write_file(path, content, **kwargs):
+            remote[path] = content
+            return {"saved": True}
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(store, "read_file", side_effect=read_file), patch.object(store, "write_file", side_effect=write_file):
+            local = Path(tmp, "memory.sqlite3")
+            connection = store.open_sqlite("memory/test.sqlite3.enc", local, "test-database")
+            connection.execute("CREATE TABLE sample (value TEXT)")
+            connection.execute("INSERT INTO sample VALUES (?)", ("durable",))
+            connection.close()
+            self.assertIn("memory/test.sqlite3.enc", remote)
+            self.assertNotIn(b"durable", remote["memory/test.sqlite3.enc"])
+            restored = store.open_sqlite("memory/test.sqlite3.enc", local, "test-database")
+            self.assertEqual(restored.execute("SELECT value FROM sample").fetchone()[0], "durable")
+            restored.close()
+
     def test_missing_credentials_fail_closed(self):
         from unittest.mock import patch
         with patch.dict("os.environ", {}, clear=True), self.assertRaises(onedrive.OneDriveError):

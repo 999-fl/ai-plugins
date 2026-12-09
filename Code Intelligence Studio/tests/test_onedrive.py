@@ -42,7 +42,7 @@ class OneDriveProviderTests(unittest.TestCase):
         def read_file(path):
             if path not in remote:
                 raise onedrive.OneDriveError("Microsoft Graph request failed with HTTP 404.")
-            return store.decrypt_blob(remote[path], "test-database")
+            return remote[path]
 
         def write_file(path, content, **kwargs):
             remote[path] = content

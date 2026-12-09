@@ -19,7 +19,7 @@ class CodeIntelligenceTests(unittest.TestCase):
         self.assertEqual(names, expected)
         self.assertEqual(names, set(core.TOOL_FUNCTIONS))
         response = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
-        self.assertEqual(response["result"]["serverInfo"]["version"], "0.8.0")
+        self.assertEqual(response["result"]["serverInfo"]["version"], "0.9.0")
         instructions = response["result"]["instructions"]
         self.assertIn("project-audit", instructions)
         self.assertIn("do not wait for the user to request or install", instructions)

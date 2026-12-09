@@ -151,6 +151,7 @@ function Deploy-CIS(
 }
 
 try {
+    $appSecret = $null
     $installState = Load-InstallState
     if ($installState) {
         if ($PSBoundParameters.ContainsKey("ResourceGroup") -and $ResourceGroup -ne $installState.ResourceGroup) { Fail "This installer state belongs to resource group $($installState.ResourceGroup)." }

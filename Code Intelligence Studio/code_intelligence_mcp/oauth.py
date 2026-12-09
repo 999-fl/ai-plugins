@@ -21,6 +21,8 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request
@@ -110,7 +112,7 @@ class _SyncedConnection:
         try:
             self._connection.commit()
             self._connection.close()
-            self._store.write_file("system/oauth-state.sqlite3", self._path.read_bytes())
+            self._store.write_file("system/oauth-state.sqlite3.enc", _encrypt_oauth_db(self._path.read_bytes()))
         finally:
             try:
                 self._path.unlink(missing_ok=True)
@@ -133,6 +135,24 @@ def _open_sqlite(path: Path) -> sqlite3.Connection:
     return connection
 
 
+def _oauth_db_key() -> bytes:
+    return hashlib.sha256(_secret().encode("utf-8")).digest()
+
+
+def _encrypt_oauth_db(value: bytes) -> bytes:
+    nonce = secrets.token_bytes(12)
+    return b"CISO1" + nonce + AESGCM(_oauth_db_key()).encrypt(nonce, value, b"CIS OAuth database v1")
+
+
+def _decrypt_oauth_db(value: bytes) -> bytes:
+    if not value.startswith(b"CISO1") or len(value) < 34:
+        raise ValueError("Encrypted OAuth database has an invalid format.")
+    try:
+        return AESGCM(_oauth_db_key()).decrypt(value[5:17], value[17:], b"CIS OAuth database v1")
+    except Exception as exc:
+        raise ValueError("Encrypted OAuth database failed authentication.") from exc
+
+
 def _connect() -> sqlite3.Connection | _SyncedConnection:
     # Explicit database paths are reserved for local development and tests. A
     # deployed instance uses the encrypted OneDrive app-folder state file.
@@ -140,21 +160,22 @@ def _connect() -> sqlite3.Connection | _SyncedConnection:
         path = _db_path()
         connection = _open_sqlite(path)
     elif os.environ.get("ONEDRIVE_CLIENT_ID") and os.environ.get("ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN"):
-        from .onedrive import OneDriveAppFolder, OneDriveError
+        from . import onedrive as onedrive_store
+        from .onedrive import OneDriveError
         _ONEDRIVE_DB_LOCK.acquire()
         path = Path(tempfile.gettempdir()) / ("cis-oauth-" + hashlib.sha256(_origin().encode()).hexdigest()[:16] + ".sqlite3")
         try:
-            store = OneDriveAppFolder()
+            store = onedrive_store._client()
             store.ensure_folder("system")
             try:
-                saved = store.read_file("system/oauth-state.sqlite3")
+                encrypted = store.read_file("system/oauth-state.sqlite3.enc")
             except OneDriveError as exc:
                 if "HTTP 404" not in str(exc):
                     raise
-                saved = b""
+                encrypted = b""
             path.unlink(missing_ok=True)
-            if saved:
-                path.write_bytes(saved)
+            if encrypted:
+                path.write_bytes(_decrypt_oauth_db(encrypted))
             connection = _open_sqlite(path)
             synced = _SyncedConnection(connection, store, path)
             _initialize_schema(synced)

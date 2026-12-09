@@ -16,7 +16,7 @@ class ExtendedToolTests(unittest.TestCase):
     def test_mcp_exposes_complete_tool_registry(self):
         result = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = result["result"]["tools"]
-        self.assertEqual(len(tools), 108)
+        self.assertEqual(len(tools), 114)
         self.assertIn("search_project", {x["name"] for x in tools})
         self.assertEqual(
             {x["name"] for x in tools} & {"memory_save", "memory_search", "memory_list", "memory_delete", "memory_stats"},

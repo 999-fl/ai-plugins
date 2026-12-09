@@ -499,6 +499,7 @@ def _mcp_handle(message: dict[str, Any]) -> dict[str, Any] | None:
                 "Import a GitHub repository first and pass its workspace_id to project tools. "
                 "Use resources/list to discover all specialist skills and resources/read to load "
                 "their complete instructions; prompts/list and prompts/get are also supported. "
+                + skill_registry.instruction_catalog() + " "
                 "Tools include analysis, file mutation and selected test/quality execution. "
                 "Execution and writes run with this service user's permissions, not in a sandbox; "
                 "inspect commands and targets before invoking them."

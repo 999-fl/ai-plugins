@@ -100,6 +100,10 @@ class CloudWorkspaceTests(unittest.TestCase):
                 cloud.invoke_remote_tool("inspect_project", {"workspace_id": workspace_id, "project_root": tmp})
 
     def test_mcp_advertises_tools_resources_and_prompts(self):
+        initialized = cloud._mcp_handle({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
+        instructions = initialized["result"]["instructions"]
+        self.assertIn("project-audit", instructions)
+        self.assertIn("do not wait for the user to request or install", instructions)
         tools = cloud._mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
         self.assertIn("run_tests", {item["name"] for item in tools["result"]["tools"]})
         resources = cloud._mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "resources/list", "params": {}})

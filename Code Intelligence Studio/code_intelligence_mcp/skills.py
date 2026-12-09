@@ -79,3 +79,15 @@ def get_prompt(name: str) -> dict[str, Any]:
     skill = get_skill(name)
     return {"description": f"Apply the {name} specialist skill.",
             "messages": [{"role": "user", "content": {"type": "text", "text": skill["content"]}}]}
+
+
+def instruction_catalog() -> str:
+    """Compact index that prompts MCP clients to select and load relevant skills automatically."""
+    entries = list_skills()
+    index = "; ".join(f"{item['name']}: {item['description']}" for item in entries)
+    return (
+        "Before substantial engineering work, automatically choose the relevant specialist skill or skills "
+        "from this catalogue; do not wait for the user to request or install a skill. Read each selected "
+        "skill's full cis:// URI using resources/read and apply its workflow. Combine skills when useful. "
+        "Skill bodies are loaded on demand to preserve context. Available skills: " + index
+    )

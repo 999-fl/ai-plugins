@@ -34,7 +34,7 @@ def handle(message: dict[str, Any]) -> dict[str, Any] | None:
                              "resources": {"subscribe": False, "listChanged": False},
                              "prompts": {"listChanged": False}},
             "serverInfo": {"name": "code-intelligence-mcp", "version": __version__},
-            "instructions": "All registered engineering tools are available through tools/list. Discover specialist skills through resources/list and load complete instructions through resources/read; skill prompts are also available through prompts/list and prompts/get."})
+            "instructions": "All registered engineering tools are available through tools/list. Skill prompts are available through prompts/list and prompts/get. " + skills.instruction_catalog()})
     if method == "ping": return _reply(request_id, {})
     if method == "tools/list": return _reply(request_id, {"tools": list_tools()})
     if method == "resources/list": return _reply(request_id, {"resources": skills.list_resources()})

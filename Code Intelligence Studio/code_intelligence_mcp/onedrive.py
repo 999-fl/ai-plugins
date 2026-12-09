@@ -156,31 +156,43 @@ class OneDriveAppFolder:
     def _request(self, method: str, path: str, *, content: bytes | None = None,
                  json_body: dict[str, Any] | None = None, headers: dict[str, str] | None = None,
                  follow_redirects: bool = False) -> httpx.Response:
-        token = self.access_token()
         target = path if path.startswith("https://") else GRAPH + path
         parsed = urlsplit(target)
         if parsed.scheme != "https" or parsed.hostname != "graph.microsoft.com":
             raise OneDriveError("Refusing an unexpected Microsoft Graph destination.")
-        request_headers = {"Authorization": "Bearer " + token}
-        request_headers.update(headers or {})
-        try:
-            with httpx.Client(timeout=self.timeout, follow_redirects=follow_redirects) as client:
-                response = client.request(method, target, content=content, json=json_body, headers=request_headers)
-            if response.status_code == 429:
-                raise OneDriveError("Microsoft Graph is rate-limiting the connection. Retry later.")
-            if response.status_code == 507:
-                raise OneDriveError("The OneDrive account has insufficient storage quota.")
-            if response.status_code == 401:
-                raise OneDriveError("Microsoft rejected the OneDrive access token. Reconnect the account.")
-            if response.status_code == 403:
-                raise OneDriveError("The connected OneDrive account has not granted the required app-folder permission.")
-            if response.status_code >= 400:
-                raise OneDriveError(f"Microsoft Graph request failed with HTTP {response.status_code}.")
-            return response
-        except OneDriveError:
-            raise
-        except httpx.HTTPError as exc:
-            raise OneDriveError(f"Microsoft Graph request failed: {type(exc).__name__}.") from exc
+        for attempt in range(3):
+            token = self.access_token(force_refresh=(attempt == 1))
+            request_headers = {"Authorization": "Bearer " + token}
+            request_headers.update(headers or {})
+            try:
+                with httpx.Client(timeout=self.timeout, follow_redirects=follow_redirects) as client:
+                    response = client.request(method, target, content=content, json=json_body, headers=request_headers)
+                if response.status_code == 401 and attempt == 0:
+                    continue
+                if response.status_code in {429, 503, 504} and attempt < 2:
+                    retry_after = response.headers.get("Retry-After", "")
+                    try:
+                        delay = min(5.0, max(0.25, float(retry_after)))
+                    except ValueError:
+                        delay = 0.5 * (2 ** attempt)
+                    time.sleep(delay)
+                    continue
+                if response.status_code == 507:
+                    raise OneDriveError("The OneDrive account has insufficient storage quota.")
+                if response.status_code == 401:
+                    raise OneDriveError("Microsoft rejected the OneDrive access token. Reconnect the account.")
+                if response.status_code == 403:
+                    raise OneDriveError("The connected OneDrive account has not granted the required app-folder permission.")
+                if response.status_code >= 400:
+                    raise OneDriveError(f"Microsoft Graph request failed with HTTP {response.status_code}.")
+                return response
+            except OneDriveError:
+                raise
+            except httpx.HTTPError as exc:
+                if attempt == 2:
+                    raise OneDriveError(f"Microsoft Graph request failed: {type(exc).__name__}.") from exc
+                time.sleep(0.5 * (2 ** attempt))
+        raise OneDriveError("Microsoft Graph request failed after bounded retries.")
 
     def _load_saved_refresh(self, bootstrap_access: str) -> str | None:
         path = GRAPH + "/me/drive/special/approot:/" + TOKEN_STATE_FILE + ":/content"
@@ -320,13 +332,25 @@ class OneDriveAppFolder:
             path = "/me/drive/special/approot:/" + _encoded_path(relative_path) + ":/children"
         else:
             path = "/me/drive/special/approot/children"
-        response = self._request("GET", path)
-        data = response.json()
-        items = data.get("value", []) if isinstance(data, dict) else []
+        items: list[dict[str, Any]] = []
+        while path and len(items) < MAX_LIST_ITEMS:
+            response = self._request("GET", path)
+            data = response.json()
+            page = data.get("value", []) if isinstance(data, dict) else []
+            items.extend(x for x in page if isinstance(x, dict))
+            next_link = data.get("@odata.nextLink") if isinstance(data, dict) else None
+            if next_link:
+                parsed = urlsplit(next_link)
+                if parsed.scheme != "https" or parsed.hostname != "graph.microsoft.com" or not parsed.path.startswith("/v1.0/me/drive/special/approot"):
+                    raise OneDriveError("Microsoft Graph returned an unexpected pagination URL.")
+                path = next_link
+            else:
+                path = ""
+        truncated = bool(path) or len(items) > MAX_LIST_ITEMS
         return {"items": [{"id": x.get("id"), "name": x.get("name"), "size": x.get("size"),
                            "etag": x.get("eTag"), "is_folder": "folder" in x}
-                          for x in items[:MAX_LIST_ITEMS] if isinstance(x, dict)],
-                "count": min(len(items), MAX_LIST_ITEMS), "truncated": len(items) > MAX_LIST_ITEMS}
+                          for x in items[:MAX_LIST_ITEMS]],
+                "count": min(len(items), MAX_LIST_ITEMS), "truncated": truncated}
 
     def delete_file(self, relative_path: str, *, if_match: str | None = None) -> dict[str, Any]:
         headers = {"If-Match": if_match} if if_match else None

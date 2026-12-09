@@ -204,8 +204,10 @@ def _persist_workspace(workspace_id: str, folder: Path, metadata: dict[str, Any]
     archive_bytes = archive_buffer.getvalue()
     if len(archive_bytes) > MAX_ARCHIVE_BYTES:
         raise HTTPException(status_code=413, detail="Compressed workspace exceeds the 50 MB OneDrive import limit.")
-    store.write_file(f"projects/{workspace_id}/workspace.zip.enc",
-                     store.encrypt_blob(archive_bytes, "workspace-snapshot-v1"))
+    encrypted_archive = store.encrypt_blob(archive_bytes, "workspace-snapshot-v1")
+    if len(encrypted_archive) > MAX_ARCHIVE_BYTES:
+        raise HTTPException(status_code=413, detail="Encrypted workspace snapshot exceeds the 50 MB OneDrive limit.")
+    store.write_file(f"projects/{workspace_id}/workspace.zip.enc", encrypted_archive)
     metadata_bytes = json.dumps(metadata, separators=(",", ":")).encode("utf-8")
     store.write_file(f"projects/{workspace_id}/metadata.json.enc",
                      store.encrypt_blob(metadata_bytes, "workspace-metadata-v1"))

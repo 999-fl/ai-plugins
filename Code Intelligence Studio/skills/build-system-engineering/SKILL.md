@@ -1,30 +1,27 @@
 ---
 name: build-system-engineering
-description: "Map build inputs, generated outputs, tool versions, caches and release artifacts. Ensure builds are reproducible and do not depend on undeclared local state. Pin important actions/dependencies and verify clean-checkout builds. Distinguish build success from runtime acceptance."
+description: "Make builds reproducible, deterministic, diagnosable and safe across developer and CI environments."
 ---
 
-# Build system engineering
+# Build System Engineering
 
-## When to use
-Use this specialist workflow when a task materially involves build system engineering. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose and scope
+Make builds reproducible, deterministic, diagnosable and safe across developer and CI environments.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to gather
+Inspect build graph, compiler/toolchain versions, dependency resolution, environment inputs, generated code, caches, artifact naming, signing and CI runner assumptions.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Specialist procedure
+Pin or constrain toolchains, separate build and runtime dependencies, make generated outputs deterministic, avoid network fetches during release builds where feasible, isolate secrets to signing stages and preserve provenance metadata.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification matrix
+Test clean build, cached build, offline/dependency outage behavior, cross-platform paths, reproducibility hashes, missing compiler, malformed inputs and artifact contents. Compare outputs from independent clean runners when feasible.
+
+## Required handoff
+Deliver the build graph, pinned tool versions, reproducibility evidence, cache boundaries, artifact manifest and recovery instructions. Do not hide build failures behind stale artifacts.
+
+## Guardrails
+- Distinguish observed facts from assumptions and unresolved questions.
+- Prefer reversible, minimal changes and preserve user-owned work.
+- Do not expose credentials, private data or internal reasoning in output or logs.
+- Do not claim runtime, production, compliance or security verification unless the relevant check was actually performed.

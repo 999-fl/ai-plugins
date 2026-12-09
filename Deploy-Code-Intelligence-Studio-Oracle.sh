@@ -72,7 +72,6 @@ PUBLIC_IP="$(oci compute instance list-vnics --instance-id "$INSTANCE_ID" --quer
 [[ -n "$PUBLIC_IP" && "$PUBLIC_IP" != None ]] || fail "VM has no public IP. Instance: $INSTANCE_ID"
 TARGET="ubuntu@$PUBLIC_IP"
 ssh_run(){ ssh -i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$TARGET" "$@"; }
-scp -i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "$KEY.pub" "$TARGET:/tmp/cis-authorized-key.pub" >/dev/null 2>&1 || true
 echo "VM running at $PUBLIC_IP; waiting for Docker and SSH..."
 READY=0
 for N in $(seq 1 90); do

@@ -1,30 +1,27 @@
 ---
 name: linux-service-hardening
-description: "Review service identity, filesystem permissions, capabilities, systemd settings, environment handling, network binding and update path. Minimize writable paths and privileges. Test startup, restart, signal handling and log access under the actual service account."
+description: "Harden Linux services through least privilege, controlled startup, filesystem protections and observable operations."
 ---
 
-# Linux service hardening
+# Linux Service Hardening
 
-## When to use
-Use this specialist workflow when a task materially involves linux service hardening. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Harden Linux services through least privilege, controlled startup, filesystem protections and observable operations.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Inspect systemd unit, service user/group, capabilities, writable paths, environment files, sockets, firewall exposure, package provenance, updates and logs.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Use dedicated identities, minimal capabilities, `NoNewPrivileges`, filesystem protections, private tmp, restricted address families and explicit writable directories where compatible. Avoid secrets in argv or world-readable env files.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Validate unit syntax, effective sandbox properties, startup/restart behavior, denied filesystem/network access, log permissions and graceful shutdown. Test upgrade and rollback with the actual service user.
+
+## Deliverables
+Deliver hardened unit/config diff, capability justification, permission matrix and runtime validation. Do not apply hardening blindly if it breaks required device or network access.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

@@ -13,10 +13,10 @@ from code_intelligence_mcp.server import handle
 
 
 class ExtendedToolTests(unittest.TestCase):
-    def test_mcp_exposes_fifty_six_tools(self):
+    def test_mcp_exposes_eighty_tools(self):
         result = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = result["result"]["tools"]
-        self.assertEqual(len(tools), 56)
+        self.assertEqual(len(tools), 80)
         self.assertIn("search_project", {x["name"] for x in tools})
         self.assertEqual(
             {x["name"] for x in tools} & {"memory_save", "memory_search", "memory_list", "memory_delete", "memory_stats"},

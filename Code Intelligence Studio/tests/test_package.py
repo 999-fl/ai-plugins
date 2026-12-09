@@ -21,7 +21,7 @@ class CodeIntelligenceTests(unittest.TestCase):
         response = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
         self.assertEqual(response["result"]["serverInfo"]["version"], "0.8.0")
         listed = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        self.assertEqual(len(listed["result"]["tools"]), 56)
+        self.assertEqual(len(listed["result"]["tools"]), 80)
 
     def test_tools_representative_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:

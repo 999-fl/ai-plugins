@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from code_intelligence_mcp import advanced, core, memory, orchestration
+from code_intelligence_mcp import advanced, core, memory, orchestration, project_audit
 from code_intelligence_mcp import extended
 from code_intelligence_mcp.server import handle, list_tools
 
@@ -209,16 +209,16 @@ class PersistentMemoryTests(unittest.TestCase):
         self.assertEqual(store.database_path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(store.database_path.parent.stat().st_mode & 0o777, 0o700)
 
-    def test_mcp_registers_five_memory_tools_without_changing_legacy_tools(self):
+    def test_mcp_registers_all_tool_packs_and_memory_tools(self):
         self.assertEqual(len(LEGACY_TOOL_NAMES), 49)
         listed = list_tools()
         names = {tool["name"] for tool in listed}
         self.assertTrue(LEGACY_TOOL_NAMES.issubset(names))
         self.assertEqual(
             names - LEGACY_TOOL_NAMES,
-            set(memory.TOOL_FUNCTIONS) | {"triage_test_failures", "find_python_callers"},
+            set(memory.TOOL_FUNCTIONS) | {"triage_test_failures", "find_python_callers"} | set(project_audit.FUNCTIONS),
         )
-        self.assertEqual(len(names), 56)
+        self.assertEqual(len(names), 80)
         self.assertEqual(len(core.list_tools()), 12)
         self.assertEqual(len(extended.EXTRA_FUNCTIONS), 8)
         self.assertEqual(len(advanced.list_tools()), 17)

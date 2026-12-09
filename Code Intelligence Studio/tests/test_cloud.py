@@ -129,13 +129,27 @@ class CloudHttpTests(unittest.TestCase):
             health = client.get("/api/health")
             self.assertEqual(health.status_code, 200)
             self.assertFalse(health.json()["mcp_enabled"])
-            mcp = client.post(
+            headers = {"Accept": "application/json, text/event-stream"}
+            discovery = client.post(
                 "/mcp",
                 json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
-                headers={"Accept": "application/json, text/event-stream"},
+                headers=headers,
             )
-            self.assertEqual(mcp.status_code, 503)
-            self.assertIn("durable OAuth state", mcp.text)
+            self.assertEqual(discovery.status_code, 200)
+            listed = client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+                headers=headers,
+            )
+            self.assertEqual(listed.status_code, 200)
+            invocation = client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                      "params": {"name": "memory_stats", "arguments": {}}},
+                headers=headers,
+            )
+            self.assertEqual(invocation.status_code, 503)
+            self.assertIn("durable OAuth state", invocation.text)
 
 
 if __name__ == "__main__":

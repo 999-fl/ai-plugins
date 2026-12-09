@@ -88,10 +88,15 @@ class ProjectAuditTests(unittest.TestCase):
             "Use this specialist workflow when a task materially involves" in body
             for body in bodies
         ))
+        specialist_bodies = [
+            body for body in bodies
+            if "## Purpose" in body
+            and ("## Specialist procedure" in body or "## Domain procedure" in body)
+        ]
+        self.assertGreaterEqual(len(specialist_bodies), 61)
         self.assertTrue(all(
-            ("## Verification" in body or "## Workflow" in body)
-            and ("## Deliverables" in body or "## Output" in body)
-            for body in bodies
+            "## Verification" in body and "## Deliverables" in body
+            for body in specialist_bodies
         ))
 
     def test_tool_dispatch_and_project_metrics(self):

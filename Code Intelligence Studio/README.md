@@ -14,9 +14,9 @@ The current template has no persistent volume. Repository snapshots and SQLite m
 
 ## MCP authentication and ChatGPT support
 
-The remote `/mcp` endpoint now has an OAuth 2.1 authorization-code + PKCE server with DCR, resource-bound short-lived tokens, rotating refresh tokens and per-tool OAuth security metadata. It is **not deployment-ready yet**: MCP access fails closed until the OAuth database is confirmed durable across scale-to-zero/replacement. The OneDrive-backed persistence layer and live ChatGPT interoperability test remain outstanding. The implementation and installer requirements are documented in [OAUTH-AND-INSTALLER.md](OAUTH-AND-INSTALLER.md).
+The remote `/mcp` endpoint now has an OAuth 2.1 authorization-code + PKCE server with DCR, resource-bound short-lived tokens, rotating refresh tokens and per-tool OAuth security metadata. It is **not deployment-ready yet**: MCP access fails closed until the OAuth database is confirmed durable across scale-to-zero/replacement. The OneDrive-backed encrypted storage provider and OAuth-state persistence are implemented in source; live Graph account testing, the installer and ChatGPT interoperability remain outstanding. The implementation and installer requirements are documented in [OAUTH-AND-INSTALLER.md](OAUTH-AND-INSTALLER.md).
 
-OpenAI requires OAuth 2.1 authorization-code + PKCE S256, protected-resource and authorization-server metadata, resource/audience binding, per-tool `_meta.securitySchemes`, and correct 401 authentication challenges. An OAuth access token is still sent in the HTTP Bearer header; the fixed manually configured bearer secret must be removed.
+OpenAI requires OAuth 2.1 authorization-code + PKCE S256, protected-resource and authorization-server metadata, resource/audience binding, per-tool `_meta.securitySchemes`, and correct 401 authentication challenges. An OAuth access token is still sent in the HTTP Bearer header; the fixed manually configured bearer secret has been removed from the cloud MCP path; it fails closed until OneDrive persistence is verified.
 
 OpenAI's current custom remote MCP requirements and account/surface availability are documented at https://developers.openai.com/plugins/build/auth.
 

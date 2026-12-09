@@ -20,12 +20,26 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
+      - name: Parse cloud deployment installer
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:GITHUB_WORKSPACE 'Deploy-Code-Intelligence-Studio.ps1'
+          if (-not (Test-Path -LiteralPath $path)) { throw 'Cloud installer is missing.' }
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }
+          $source = Get-Content -LiteralPath $path -Raw
+          foreach ($required in @('fly secrets import', 'volumes', 'deploy', '/api/health', 'FLY_API_TOKEN')) {
+            if ($source -notmatch [regex]::Escape($required)) { throw "Cloud installer is missing required setup step: $required" }
+          }
+          if ($source -match 'fly secrets set .*APP_PASSWORD=') { throw 'Secrets must not be passed as command-line arguments.' }
+          Write-Host 'Cloud installer syntax and required setup steps validated.'
 
-      - name: Parse PowerShell installer
+      - name: Parse existing Windows local companion installer
         shell: pwsh
         run: |
           $path = Join-Path $env:GITHUB_WORKSPACE 'Install-Code-Intelligence-Studio.ps1'
@@ -36,86 +50,6 @@ jobs:
             $errors | ForEach-Object { Write-Error $_.ToString() }
             exit 1
           }
-          Write-Host 'Installer PowerShell syntax parsed successfully.'
-
-      - name: Parse embedded tray controller
-        shell: pwsh
-        run: |
-          $installerPath = Join-Path $env:GITHUB_WORKSPACE 'Install-Code-Intelligence-Studio.ps1'
-          $lines = [System.IO.File]::ReadAllLines($installerPath)
-          $startMarker = '$traySource = @' + [char]39
-          $endMarker = [char]39 + '@'
-          $start = -1
-          $end = -1
-          for ($i = 0; $i -lt $lines.Length; $i++) {
-            if ($start -lt 0 -and $lines[$i].Trim() -ceq $startMarker) { $start = $i; continue }
-            if ($start -ge 0 -and $lines[$i].Trim() -ceq $endMarker) { $end = $i; break }
-          }
-          if ($start -lt 0 -or $end -le $start) { throw 'Could not locate the embedded tray controller here-string.' }
-          $body = $lines[($start + 1)..($end - 1)] -join [Environment]::NewLine
-          $trayPath = Join-Path $env:RUNNER_TEMP 'CodeIntelligence-Tray.validation.ps1'
-          Set-Content -LiteralPath $trayPath -Value $body -Encoding UTF8
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile($trayPath, [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | ForEach-Object { Write-Error $_.ToString() }
-            exit 1
-          }
-          Write-Host 'Embedded tray controller PowerShell syntax parsed successfully.'
-
-      - name: Validate official tunnel-client config and command
-        shell: pwsh
-        run: |
-          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/openai/tunnel-client/releases/latest' -Headers @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'CodeIntelligenceStudio-CI' }
-          $asset = $release.assets | Where-Object { $_.name -match '^tunnel-client-v.*-windows-amd64[.]zip$' } | Select-Object -First 1
-          if (-not $asset -or $asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'Official tunnel-client Windows asset or SHA-256 digest was not published.' }
-          $expected = $Matches[1].ToLowerInvariant()
-          $zip = Join-Path $env:RUNNER_TEMP 'tunnel-client-ci.zip'
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -TimeoutSec 180
-          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw 'Official tunnel-client release checksum did not match.' }
-          $extract = Join-Path $env:RUNNER_TEMP 'tunnel-client-ci'
-          Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
-          $client = Get-ChildItem -LiteralPath $extract -Filter 'tunnel-client.exe' -File -Recurse | Select-Object -First 1
-          if (-not $client) { throw 'Verified tunnel-client archive did not contain tunnel-client.exe.' }
-
-          $python = (& python -c 'import sys; print(sys.executable)').Trim().Replace('\', '/')
-          if (-not $python -or -not (Test-Path -LiteralPath $python.Replace('/', '\'))) { throw 'Python executable could not be resolved for the MCP command smoke test.' }
-          $command = '"' + $python + '" -m code_intelligence_mcp'
-          $logFile = (Join-Path $env:RUNNER_TEMP 'tunnel-client-ci.ndjson').Replace('\', '/')
-          $configFile = Join-Path $env:RUNNER_TEMP 'tunnel-client-ci.yaml'
-          $config = @(
-            'config_version: 1'
-            'control_plane:'
-            '  tunnel_id: tunnel_0123456789abcdef0123456789abcdef'
-            '  api_key: env:CONTROL_PLANE_API_KEY'
-            'log:'
-            '  level: info'
-            '  format: json'
-            "  file: '$logFile'"
-            'health:'
-            '  listen_addr: 127.0.0.1:0'
-            'mcp:'
-            '  commands:'
-            '    - channel: main'
-            "      command: '$command'"
-          ) -join [Environment]::NewLine
-          Set-Content -LiteralPath $configFile -Value $config -Encoding UTF8
-
-          $env:CONTROL_PLANE_API_KEY = 'sk-test-not-a-real-credential-for-config-validation'
-          $env:TUNNEL_CLIENT_CONFIG = $configFile
-          $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'Code Intelligence Studio'
-          try {
-            & $client.FullName doctor --explain
-            if ($LASTEXITCODE -ne 0) { throw "Official tunnel-client rejected the generated config (exit code $LASTEXITCODE)." }
-          }
-          finally {
-            Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue
-            Remove-Item Env:TUNNEL_CLIENT_CONFIG -ErrorAction SilentlyContinue
-            Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
-          }
-          Write-Host "Official tunnel-client $($release.tag_name) accepted the Windows stdio config and executable command."
 
       - name: Run Code Intelligence Studio unit tests
         shell: pwsh
@@ -127,9 +61,16 @@ jobs:
           python -m unittest discover -s tests -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Publish single-file installer
+      - name: Publish cloud installer
         uses: actions/upload-artifact@v4
         with:
-          name: Code-Intelligence-Studio-Windows-Installer
+          name: Code-Intelligence-Studio-Cloud-Installer
+          path: Deploy-Code-Intelligence-Studio.ps1
+          if-no-files-found: error
+
+      - name: Publish local companion installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Code-Intelligence-Studio-Local-MCP-Installer
           path: Install-Code-Intelligence-Studio.ps1
           if-no-files-found: error

@@ -74,6 +74,7 @@ def is_ready() -> bool:
         or len(os.environ.get("APP_SECRET", "")) < 32
         or not os.environ.get("ONEDRIVE_CLIENT_ID")
         or not os.environ.get("ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN")
+        or bool(os.environ.get("CODE_INTELLIGENCE_OAUTH_DB"))
     ):
         return False
     try:

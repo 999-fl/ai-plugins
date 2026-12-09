@@ -45,7 +45,7 @@ class OAuthServerTests(unittest.TestCase):
             client_id = registration.json()["client_id"]
             authorize = self.client.get("/oauth2/authorize", params={
                 "response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri,
-                "scope": "cis:tools", "state": "state-123", "resource": self.env["PUBLIC_ORIGIN"],
+                "scope": "cis:tools offline_access", "state": "state-123", "resource": self.env["PUBLIC_ORIGIN"],
                 "code_challenge": challenge, "code_challenge_method": "S256",
             })
             self.assertEqual(authorize.status_code, 200)
@@ -69,6 +69,7 @@ class OAuthServerTests(unittest.TestCase):
             claims = oauth.verify_access_token(tokens["access_token"])
             self.assertEqual(claims["aud"], self.env["PUBLIC_ORIGIN"])
             self.assertEqual(claims["sub"], "owner")
+            self.assertEqual(tokens["scope"], "cis:tools offline_access")
             replay = self.client.post("/oauth2/token", data={
                 "grant_type": "authorization_code", "client_id": client_id, "code": code,
                 "redirect_uri": redirect_uri, "code_verifier": verifier, "resource": self.env["PUBLIC_ORIGIN"],
@@ -86,6 +87,27 @@ class OAuthServerTests(unittest.TestCase):
             })
             self.assertEqual(reuse.json()["error"], "invalid_grant")
 
+    def test_cimd_client_metadata_is_validated_and_accepted(self):
+        client_id = "https://chatgpt.com/oauth/client.json"
+        document = {
+            "client_id": client_id,
+            "client_name": "ChatGPT",
+            "redirect_uris": ["https://chatgpt.com/connector_platform_oauth_redirect"],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_methods_supported": ["none", "private_key_jwt"],
+        }
+        import httpx
+        response = httpx.Response(200, json=document, request=httpx.Request("GET", client_id))
+        with patch.object(oauth.httpx, "get", return_value=response):
+            client = oauth._client(client_id)
+        self.assertEqual(client["client_id"], client_id)
+        self.assertIn("connector_platform_oauth_redirect", client["redirect_uris"])
+
+    def test_cimd_rejects_untrusted_metadata_url(self):
+        with self.assertRaises(Exception):
+            oauth._client("https://attacker.example/client.json")
+
     def test_rejects_unapproved_redirect(self):
         with patch.dict("os.environ", self.env, clear=False):
             bad = self.client.post("/oauth2/register", json={
@@ -101,25 +123,38 @@ class OAuthServerTests(unittest.TestCase):
             metadata = self.client.get("/.well-known/oauth-authorization-server")
             self.assertEqual(protected.json()["authorization_servers"], [self.env["PUBLIC_ORIGIN"]])
             self.assertTrue(metadata.json()["authorization_response_iss_parameter_supported"])
+            self.assertTrue(metadata.json()["client_id_metadata_document_supported"])
+            self.assertIn("offline_access", metadata.json()["scopes_supported"])
             self.assertIn("S256", metadata.json()["code_challenge_methods_supported"])
             self.assertEqual(metadata.json()["token_endpoint_auth_methods_supported"], ["none"])
             tools = cloud._remote_tool_definitions()
             self.assertGreaterEqual(len(tools), 100)
             self.assertTrue(all(tool["_meta"]["securitySchemes"][0]["type"] == "oauth2" for tool in tools))
 
-    def test_mcp_requires_oauth_and_advertises_resource_challenge(self):
+    def test_mcp_discovery_is_public_and_tool_call_triggers_oauth(self):
+        headers = {"Accept": "application/json, text/event-stream"}
         with patch.dict("os.environ", self.env, clear=False), patch.object(cloud.oauth_server, "is_ready", return_value=True):
-            response = self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
-                                        headers={"Accept": "application/json, text/event-stream"})
-            self.assertEqual(response.status_code, 401)
-            self.assertIn("oauth-protected-resource", response.headers["www-authenticate"])
+            initialized = self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, headers=headers)
+            self.assertEqual(initialized.status_code, 200)
+            listed = self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, headers=headers)
+            self.assertEqual(listed.status_code, 200)
+            self.assertEqual(listed.json()["result"]["tools"][0]["_meta"]["securitySchemes"][0]["type"], "oauth2")
+            response = self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                                       "params": {"name": "memory_stats", "arguments": {}}}, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            result = response.json()["result"]
+            self.assertTrue(result["isError"])
+            challenge = result["_meta"]["mcp/www_authenticate"][0]
+            self.assertIn("oauth-protected-resource", challenge)
+            self.assertIn('error="invalid_token"', challenge)
             self.assertNotIn("MCP_ACCESS_TOKEN", cloud._config())
 
     def test_mcp_fails_closed_without_persistent_state_confirmation(self):
         env = dict(self.env)
         env["CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT"] = "false"
         with patch.dict("os.environ", env, clear=False):
-            response = self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            response = self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                       "params": {"name": "memory_stats", "arguments": {}}},
                                         headers={"Accept": "application/json, text/event-stream"})
             self.assertEqual(response.status_code, 503)
             self.assertIn("durable OAuth state", response.text)

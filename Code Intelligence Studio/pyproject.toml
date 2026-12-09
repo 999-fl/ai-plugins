@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "code-intelligence-mcp"
 version = "0.8.0"
-description = "Adaptive engineering intelligence MCP server with 108 bounded tools and 105 specialist skills"
+description = "Adaptive engineering intelligence MCP server with 114 bounded tools and 105 specialist skills"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}

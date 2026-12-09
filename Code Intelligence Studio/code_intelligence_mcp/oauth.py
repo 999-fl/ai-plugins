@@ -13,6 +13,7 @@ import hmac
 import httpx
 import json
 import os
+import re
 import secrets
 import sqlite3
 import tempfile
@@ -200,10 +201,12 @@ def _cimd_client(client_id: str) -> dict[str, Any]:
         metadata = response.json()
     except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=400, detail="ChatGPT client metadata could not be retrieved.") from exc
-    redirects = metadata.get("redirect_uris") if isinstance(metadata, dict) else None
-    methods = metadata.get("token_endpoint_auth_methods_supported") if isinstance(metadata, dict) else None
-    grants = metadata.get("grant_types") if isinstance(metadata, dict) else None
-    responses = metadata.get("response_types") if isinstance(metadata, dict) else None
+    if not isinstance(metadata, dict):
+        raise HTTPException(status_code=400, detail="ChatGPT client metadata must be a JSON object.")
+    redirects = metadata.get("redirect_uris")
+    methods = metadata.get("token_endpoint_auth_methods_supported")
+    grants = metadata.get("grant_types")
+    responses = metadata.get("response_types")
     if (metadata.get("client_id") != client_id
             or not isinstance(redirects, list) or not 1 <= len(redirects) <= 5
             or not all(isinstance(uri, str) and _allowed_redirect(uri) for uri in redirects)
@@ -322,8 +325,7 @@ async def authorization_server_metadata():
         "registration_endpoint": origin + "/oauth2/register",
         "revocation_endpoint": origin + "/oauth2/revoke",
         "token_endpoint_auth_methods_supported": ["none"],
-        "token_endpoint_auth_method": "none",
-        "grant_types_supported": ["authorization_code", "refresh_token"],
+                "grant_types_supported": ["authorization_code", "refresh_token"],
         "response_types_supported": ["code"],
         "code_challenge_methods_supported": ["S256"],
         "scopes_supported": [SCOPE],
@@ -393,7 +395,7 @@ async def authorize(request: Request):
         csrf = secrets.token_urlsafe(32)
         with closing(_connect()) as db:
             db.execute("INSERT INTO oauth_requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (request_id, client_id, redirect_uri, state, SCOPE, _origin(), challenge,
+                       (request_id, client_id, redirect_uri, state, TOKEN_SCOPES, _origin(), challenge,
                         _hash(csrf), int(time.time()) + CODE_TTL))
         html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Authorize Code Intelligence Studio</title><body><main><h1>Authorize Code Intelligence Studio</h1><p>ChatGPT is requesting access to your private engineering tools.</p><p><strong>Permission:</strong> {SCOPE}</p><form method="post" action="/oauth2/authorize"><input type="hidden" name="request_id" value="{request_id}"><input type="hidden" name="csrf" value="{csrf}"><label>Service owner password <input type="password" name="password" required autocomplete="current-password"></label><button type="submit" name="approve" value="yes">Authorize</button><button type="submit" name="approve" value="no">Deny</button></form></main></body></html>"""
         return HTMLResponse(html, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
@@ -509,4 +511,4 @@ async def revoke(request: Request):
 async def oauth_health():
     return {"oauth_ready": is_ready(), "persistent_state_confirmed": is_ready(),
             "client_registration": "dynamic", "grant_types": ["authorization_code", "refresh_token"],
-            "pkce": "S256", "scope": SCOPE}
+            "pkce": "S256", "scopes": [SCOPE, OFFLINE_SCOPE]}

@@ -217,7 +217,7 @@ class PersistentMemoryTests(unittest.TestCase):
         def read_file(path):
             if path not in remote:
                 raise onedrive.OneDriveError("Microsoft Graph request failed with HTTP 404.")
-            return provider.decrypt_blob(remote[path], "memory-database-v1")
+            return remote[path]
 
         def write_file(path, content, **kwargs):
             remote[path] = content

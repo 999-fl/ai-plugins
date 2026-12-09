@@ -15,14 +15,12 @@ import os
 import secrets
 import sqlite3
 import tempfile
-import threading
 import time
 import uuid
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request
@@ -85,42 +83,6 @@ def is_ready() -> bool:
         return False
 
 
-_ONEDRIVE_DB_LOCK = threading.Lock()
-
-
-class _SyncedConnection:
-    """Serialize OAuth SQLite access and persist the database file into OneDrive."""
-
-    def __init__(self, connection: sqlite3.Connection, store: Any, path: Path):
-        object.__setattr__(self, "_connection", connection)
-        object.__setattr__(self, "_store", store)
-        object.__setattr__(self, "_path", path)
-        object.__setattr__(self, "_closed", False)
-
-    def __getattr__(self, name: str):
-        return getattr(self._connection, name)
-
-    def __setattr__(self, name: str, value: Any):
-        if name.startswith("_"):
-            object.__setattr__(self, name, value)
-        else:
-            setattr(self._connection, name, value)
-
-    def close(self) -> None:
-        if self._closed:
-            return
-        try:
-            self._connection.commit()
-            self._connection.close()
-            self._store.write_file("system/oauth-state.sqlite3.enc", _encrypt_oauth_db(self._path.read_bytes()))
-        finally:
-            try:
-                self._path.unlink(missing_ok=True)
-            finally:
-                object.__setattr__(self, "_closed", True)
-                _ONEDRIVE_DB_LOCK.release()
-
-
 def _open_sqlite(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=10, isolation_level=None)
@@ -135,58 +97,20 @@ def _open_sqlite(path: Path) -> sqlite3.Connection:
     return connection
 
 
-def _oauth_db_key() -> bytes:
-    return hashlib.sha256(_secret().encode("utf-8")).digest()
-
-
-def _encrypt_oauth_db(value: bytes) -> bytes:
-    nonce = secrets.token_bytes(12)
-    return b"CISO1" + nonce + AESGCM(_oauth_db_key()).encrypt(nonce, value, b"CIS OAuth database v1")
-
-
-def _decrypt_oauth_db(value: bytes) -> bytes:
-    if not value.startswith(b"CISO1") or len(value) < 34:
-        raise ValueError("Encrypted OAuth database has an invalid format.")
-    try:
-        return AESGCM(_oauth_db_key()).decrypt(value[5:17], value[17:], b"CIS OAuth database v1")
-    except Exception as exc:
-        raise ValueError("Encrypted OAuth database failed authentication.") from exc
-
-
-def _connect() -> sqlite3.Connection | _SyncedConnection:
-    # Explicit database paths are reserved for local development and tests. A
-    # deployed instance uses the encrypted OneDrive app-folder state file.
+def _connect():
+    # Explicit database paths are reserved for local development and tests.
+    # Deployed instances use the shared encrypted OneDrive SQLite adapter.
     if os.environ.get("CODE_INTELLIGENCE_OAUTH_DB"):
-        path = _db_path()
-        connection = _open_sqlite(path)
+        connection = _open_sqlite(_db_path())
     elif os.environ.get("ONEDRIVE_CLIENT_ID") and os.environ.get("ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN"):
         from . import onedrive as onedrive_store
-        from .onedrive import OneDriveError
-        _ONEDRIVE_DB_LOCK.acquire()
+        store = onedrive_store._client()
+        store.ensure_folder("system")
         path = Path(tempfile.gettempdir()) / ("cis-oauth-" + hashlib.sha256(_origin().encode()).hexdigest()[:16] + ".sqlite3")
-        try:
-            store = onedrive_store._client()
-            store.ensure_folder("system")
-            try:
-                encrypted = store.read_file("system/oauth-state.sqlite3.enc")
-            except OneDriveError as exc:
-                if "HTTP 404" not in str(exc):
-                    raise
-                encrypted = b""
-            path.unlink(missing_ok=True)
-            if encrypted:
-                path.write_bytes(_decrypt_oauth_db(encrypted))
-            connection = _open_sqlite(path)
-            synced = _SyncedConnection(connection, store, path)
-            _initialize_schema(synced)
-            return synced
-        except Exception:
-            path.unlink(missing_ok=True)
-            _ONEDRIVE_DB_LOCK.release()
-            raise
+        connection = store.open_sqlite("system/oauth-state.sqlite3.enc", path, "oauth-database-v1", timeout=10)
+        connection.row_factory = sqlite3.Row
     else:
-        path = _db_path()
-        connection = _open_sqlite(path)
+        connection = _open_sqlite(_db_path())
     _initialize_schema(connection)
     return connection
 

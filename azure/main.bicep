@@ -12,6 +12,9 @@ param appPassword string
 @description('Session signing secret; use at least 32 random characters.')
 param appSecret string
 
+@description('Canonical HTTPS app origin; supply the generated app URL on the second deployment after the first deployment creates it.')
+param publicOrigin string = ''
+
 @description('Unique, globally available Container Apps environment name.')
 param environmentName string
 
@@ -88,7 +91,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             }
             {
               name: 'PUBLIC_ORIGIN'
-              value: 'https://${app.properties.configuration.ingress.fqdn}'
+              value: publicOrigin
             }
           ]
         }

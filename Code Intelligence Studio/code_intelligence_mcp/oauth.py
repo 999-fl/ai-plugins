@@ -67,11 +67,17 @@ def _db_path() -> Path:
 
 
 def is_ready() -> bool:
-    return (
-        os.environ.get("CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT", "").strip().lower() == "true"
-        and len(os.environ.get("APP_SECRET", "")) >= 32
-        and bool(os.environ.get("PUBLIC_ORIGIN", "").strip())
-    )
+    if (
+        os.environ.get("CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT", "").strip().lower() != "true"
+        or len(os.environ.get("APP_SECRET", "")) < 32
+    ):
+        return False
+    try:
+        _origin()
+        _db_path()
+        return True
+    except (HTTPException, OSError):
+        return False
 
 
 def _connect() -> sqlite3.Connection:
@@ -119,6 +125,10 @@ def _connect() -> sqlite3.Connection:
             expires_at INTEGER NOT NULL
         );
     """)
+    now = int(time.time())
+    connection.execute("DELETE FROM oauth_requests WHERE expires_at < ?", (now,))
+    connection.execute("DELETE FROM oauth_codes WHERE expires_at < ?", (now,))
+    connection.execute("DELETE FROM oauth_refresh_tokens WHERE expires_at < ?", (now,))
     return connection
 
 
@@ -269,7 +279,8 @@ async def register_client(request: Request):
     return JSONResponse({
         "client_id": client_id, "client_name": name, "redirect_uris": redirects,
         "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
-        "token_endpoint_auth_method": "none", "scope": SCOPE,
+        "token_endpoint_auth_method": "none", "client_id_issued_at": int(time.time()),
+        "client_secret_expires_at": 0, "scope": SCOPE,
     }, status_code=201, headers={"Cache-Control": "no-store"})
 
 
@@ -332,13 +343,17 @@ async def authorize_submit(request: Request):
     now = time.monotonic()
     recent = [stamp for stamp in AUTH_ATTEMPTS.get(client_key, []) if now - stamp < 600]
     if len(recent) >= 6:
-        return _oauth_error("access_denied", "Too many authentication attempts. Try again later.", 429)
+        params = {"error": "access_denied", "error_description": "Too many authentication attempts.",
+                  "state": pending["state"], "iss": _origin()}
+        return RedirectResponse(redirect_uri + ("&" if "?" in redirect_uri else "?") + urlencode(params), status_code=302)
     recent.append(now)
     AUTH_ATTEMPTS[client_key] = recent
     password = os.environ.get("APP_PASSWORD", "")
     supplied = body.get("password", "")
     if not password or not hmac.compare_digest(password, supplied):
-        return _oauth_error("access_denied", "Owner authentication failed.", 401)
+        params = {"error": "access_denied", "error_description": "Owner authentication failed.",
+                  "state": pending["state"], "iss": _origin()}
+        return RedirectResponse(redirect_uri + ("&" if "?" in redirect_uri else "?") + urlencode(params), status_code=302)
     AUTH_ATTEMPTS.pop(client_key, None)
     code = secrets.token_urlsafe(40)
     with closing(_connect()) as db:

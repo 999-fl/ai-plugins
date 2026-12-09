@@ -55,7 +55,7 @@ The same remote service can be reached from any ChatGPT client surface that supp
 
 Cloud memory, OAuth state and repository workspace snapshots are stored in the OneDrive app-specific folder. SQLite databases and the rotated OneDrive refresh-token state are AES-GCM encrypted using a key derived from `APP_SECRET`. The bootstrap refresh token is stored as an Azure Container Apps secret.
 
-Microsoft refresh tokens have a finite default lifetime (90 days for non-SPA flows) and may be revoked earlier. The bootstrap token is not automatically replaced in Azure, so rerun the installer periodically or when Microsoft requires interactive sign-in. The installer stores its encryption secret in a DPAPI-protected file under the current Windows user profile. Rerun it as the same Windows user on the same installation; do not delete that state file while OneDrive data exists.
+Microsoft documents a 90-day maximum inactivity window for non-SPA refresh tokens, renewed when used; tokens may be revoked earlier. The bootstrap token is redeemed on cold start. If the service is unused for more than 90 days or Microsoft revokes the token, rerun the installer and sign in again. The installer stores its encryption secret in a DPAPI-protected file under the current Windows user profile. Rerun it as the same Windows user on the same installation; do not delete that state file while OneDrive data exists.
 
 ## Current limitations
 

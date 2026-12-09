@@ -12,7 +12,7 @@ Implement and verify all of the following before marking the server ChatGPT-read
 2. `GET /.well-known/oauth-protected-resource` (RFC 9728), advertising the exact MCP resource and authorization-server issuer.
 3. OAuth authorization-server metadata (RFC 8414) with issuer, authorization endpoint, token endpoint, S256 PKCE, and supported token-endpoint client-auth methods.
 4. OAuth 2.1 authorization-code grant with PKCE S256. Echo the exact `resource` parameter from authorization request through token request and bind it to the issued token audience.
-5. Prefer ChatGPT Client ID Metadata Documents (CIMD), validate the fetched metadata document, and allow only redirect URIs declared by that document. Do not accept arbitrary client IDs or redirect URLs. Add DCR only if a tested ChatGPT client path requires it.
+5. Use Dynamic Client Registration (DCR) for the supported ChatGPT custom MCP connection flow. The current implementation intentionally does not advertise CIMD (`client_id_metadata_document_supported: false`). DCR accepts only public clients using `token_endpoint_auth_method=none` and an allowlisted ChatGPT HTTPS callback URI. Never accept arbitrary redirect URLs.
 6. Short-lived access tokens, refresh-token rotation and revocation, secure code storage, single-use authorization codes, expiry checks and replay protection.
 7. Validate every MCP access token's signature, issuer, audience, expiry, not-before and required scope. Invalid tokens return HTTP 401 with a `WWW-Authenticate` header pointing at protected-resource metadata.
 8. Every protected MCP tool includes `_meta.securitySchemes: [{type: "oauth2", scopes: ["cis:tools"]}]`. Auth failures surfaced as tool errors include `_meta["mcp/www_authenticate"]` as required by ChatGPT's tool-level linking flow.
@@ -57,3 +57,18 @@ The installer must be idempotent, support `-WhatIf`, redact secrets, avoid writi
 ## Release gate
 
 Do not label the ZIP "one-click" or the MCP endpoint "ChatGPT-compatible" until the acceptance tests above pass against a live HTTPS deployment and the exact OpenAI callback URI shown in the connector setup. Never substitute a static bearer token for missing OAuth functionality.
+
+
+## Implemented source status (2026-12-09)
+
+The Python cloud backend now contains a first OAuth 2.1 implementation in `code_intelligence_mcp/oauth.py`:
+- OAuth protected-resource and authorization-server discovery endpoints.
+- DCR for public ChatGPT clients using `none` token endpoint authentication.
+- Authorization-code grant with mandatory PKCE S256.
+- Exact resource binding to the canonical `PUBLIC_ORIGIN` in authorization and token exchange.
+- RFC 9207 `iss` in successful and user-denied authorization redirects.
+- Short-lived HS256 access tokens checked for signature, issuer, audience, expiry, not-before and scope.
+- Rotating refresh tokens, single-use authorization codes, revocation endpoint and bounded form sizes.
+- Per-tool `_meta.securitySchemes` and MCP 401 `WWW-Authenticate` protected-resource challenge.
+
+The OAuth database stores DCR clients, pending authorizations, codes and refresh-token hashes in SQLite. It must be on durable storage. The cloud endpoint only enables OAuth when `CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT=true`; this is an explicit operator attestation, not an automatic durability detector. The current Azure Bicep template does not set this flag and creates no persistent storage, so the endpoint remains disabled. Do not set the flag until a tested persistent storage provider is implemented. The OneDrive Graph integration and end-to-end ChatGPT connection test remain unfinished.

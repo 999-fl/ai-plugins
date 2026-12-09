@@ -202,8 +202,8 @@ try {
     if ($ownerPassword.Length -lt 14) { Fail "Owner password must contain at least 14 characters." }
     $appSecret = New-RandomSecret 48
 
-    if (-not $AppName) { $AppName = "cis-" + (New-RandomSecret 5).ToLower().Replace("_", "").Replace("-", "").Substring(0, 8) }
-    if (-not $EnvironmentName) { $EnvironmentName = "cis-env-" + (New-RandomSecret 5).ToLower().Replace("_", "").Replace("-", "").Substring(0, 8) }
+    if (-not $AppName) { $AppName = "cis-" + [guid]::NewGuid().ToString("N").Substring(0, 8) }
+    if (-not $EnvironmentName) { $EnvironmentName = "cis-env-" + [guid]::NewGuid().ToString("N").Substring(0, 8) }
 
     Write-Step "Creating the Azure resource group"
     Invoke-Native "az" @("group", "create", "--name", $ResourceGroup, "--location", $Location, "--output", "none")

@@ -1,30 +1,27 @@
 ---
 name: rate-limit-design
-description: "Identify protected resources, caller identity, quota dimensions, burst policy and retry signaling. Ensure limits are enforced server-side and do not trust forwarded identity headers without proxy configuration. Test concurrent requests, clock boundaries and multi-instance behavior."
+description: "Protect endpoints and tools against abuse while preserving legitimate burst behavior."
 ---
 
-# Rate-limit design
+# Rate Limit Design
 
-## When to use
-Use this specialist workflow when a task materially involves rate-limit design. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Protect endpoints and tools against abuse while preserving legitimate burst behavior.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Inventory expensive operations, identity dimensions, unauthenticated paths, tenant quotas, concurrency, burst requirements, shared storage and retry behavior.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Choose token bucket/sliding window/concurrency limits per operation. Define key derivation, distributed consistency, trusted proxy handling, `Retry-After`, fail-open/closed policy and fairness. Avoid attacker-controlled high-cardinality keys.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Test boundary bursts, clock skew, parallel workers, key spoofing, shared NAT, anonymous traffic, backend outage, retry storms and limit reset. Verify headers and observability.
+
+## Deliverables
+Deliver policy table, key model, thresholds/rationale, client retry guidance and load-test evidence. Never rate-limit solely by an untrusted forwarded IP.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

@@ -226,7 +226,7 @@ def _restore_workspace(workspace_id: str, base: Path) -> Path:
         raise HTTPException(status_code=404, detail="Workspace path is not valid.")
     shutil.rmtree(stage, ignore_errors=True)
     try:
-        safe_extract_zip(archive, stage)
+        safe_extract_zip(io.BytesIO(archive), stage)
         repo = stage / "repo"
         if not repo.is_dir() or not (stage / "metadata.json").is_file():
             raise HTTPException(status_code=400, detail="OneDrive workspace archive is incomplete.")

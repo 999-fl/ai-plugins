@@ -10,6 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY code_intelligence_mcp ./code_intelligence_mcp
+COPY skills ./skills
 RUN python -m pip install --no-cache-dir ".[cloud]" \
     && groupadd --system studio \
     && useradd --system --gid studio --home-dir /nonexistent --shell /usr/sbin/nologin studio \

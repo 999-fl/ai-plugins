@@ -1,8 +1,9 @@
 """Authenticated cloud API and PWA backend for Code Intelligence Studio.
 
-This is a single-owner deployment. Repository snapshots are treated as untrusted
-data. Remote tool execution, writes, host inspection and Git subprocess operations
-are deliberately excluded from the public tool surface.
+All registered engineering tools and specialist skills are exposed to the authenticated
+owner. Imported repositories are treated as untrusted data; execute project code only
+when explicitly requested by the owner and understand it runs with the service user's
+permissions unless a separately configured sandbox is used.
 """
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import __version__
 from . import server as local_server
+from . import skills as skill_registry
 
 APP_NAME = "Code Intelligence Studio"
 SESSION_COOKIE = "cis_session"
@@ -48,18 +50,9 @@ MAX_LOGIN_ATTEMPTS = 6
 LOGIN_WINDOW_SECONDS = 10 * 60
 LOGIN_ATTEMPTS: dict[str, list[float]] = {}
 
-# Never expose code execution, mutation, host inspection or Git subprocess tools
-# to the internet-facing cloud API. Add a tool only after reviewing its effects.
-DISABLED_REMOTE_TOOLS = frozenset({
-    "run_tests",
-    "run_quality_check",
-    "write_project_file",
-    "check_toolchain",
-    "inspect_git_changes",
-    "inspect_git_history",
-    "inspect_file_history",
-    "inspect_change_impact",
-})
+# The authenticated owner receives the complete tool registry. Operations that
+# execute code or mutate files are described in their tool schemas.
+DISABLED_REMOTE_TOOLS: frozenset[str] = frozenset()
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
@@ -441,9 +434,6 @@ def import_github_repository(owner: str, repo: str, ref: str | None, token: str 
 def _remote_tool_definitions() -> list[dict[str, Any]]:
     results = []
     for original in local_server.list_tools():
-        name = original.get("name")
-        if name in DISABLED_REMOTE_TOOLS:
-            continue
         item = copy.deepcopy(original)
         schema = item.get("inputSchema") or {}
         properties = schema.get("properties") or {}
@@ -498,9 +488,21 @@ def _mcp_handle(message: dict[str, Any]) -> dict[str, Any] | None:
         version = offered if isinstance(offered, str) and offered in supported else "2025-11-25"
         return _jsonrpc_reply(request_id, {
             "protocolVersion": version,
-            "capabilities": {"tools": {"listChanged": False}},
+            "capabilities": {
+                "tools": {"listChanged": False},
+                "resources": {"subscribe": False, "listChanged": False},
+                "prompts": {"listChanged": False},
+            },
             "serverInfo": {"name": "code-intelligence-studio-cloud", "version": __version__},
-            "instructions": "Read-only cloud workspace tools. Import a GitHub repository first and pass its workspace_id to repository tools. Test execution and file writes are disabled in this cloud endpoint.",
+            "instructions": (
+                "Code Intelligence Studio exposes the complete registered engineering toolset. "
+                "Import a GitHub repository first and pass its workspace_id to project tools. "
+                "Use resources/list to discover all specialist skills and resources/read to load "
+                "their complete instructions; prompts/list and prompts/get are also supported. "
+                "Tools include analysis, file mutation and selected test/quality execution. "
+                "Execution and writes run with this service user's permissions, not in a sandbox; "
+                "inspect commands and targets before invoking them."
+            ),
         })
     if method == "notifications/initialized":
         return None
@@ -508,6 +510,22 @@ def _mcp_handle(message: dict[str, Any]) -> dict[str, Any] | None:
         return _jsonrpc_reply(request_id, {})
     if method == "tools/list":
         return _jsonrpc_reply(request_id, {"tools": _remote_tool_definitions()})
+    if method == "resources/list":
+        return _jsonrpc_reply(request_id, {"resources": skill_registry.list_resources()})
+    if method == "resources/read":
+        uri = params.get("uri")
+        try:
+            return _jsonrpc_reply(request_id, {"contents": [skill_registry.read_resource(uri)]})
+        except (ValueError, FileNotFoundError) as exc:
+            return _jsonrpc_reply(request_id, error={"code": -32602, "message": str(exc)})
+    if method == "prompts/list":
+        return _jsonrpc_reply(request_id, {"prompts": skill_registry.list_prompts()})
+    if method == "prompts/get":
+        name = params.get("name")
+        try:
+            return _jsonrpc_reply(request_id, skill_registry.get_prompt(name))
+        except (ValueError, FileNotFoundError) as exc:
+            return _jsonrpc_reply(request_id, error={"code": -32602, "message": str(exc)})
     if method == "tools/call":
         name = params.get("name")
         arguments = params.get("arguments") or {}
@@ -633,6 +651,21 @@ async def add_workspace(request: FastAPIRequest):
 async def tools(request: FastAPIRequest):
     _require_ui_session(request)
     return {"tools": _remote_tool_definitions(), "disabled": sorted(DISABLED_REMOTE_TOOLS)}
+
+
+@app.get("/api/skills")
+async def skills(request: FastAPIRequest):
+    _require_ui_session(request)
+    return {"skills": skill_registry.list_skills()}
+
+
+@app.get("/api/skills/{skill_name}")
+async def skill_detail(skill_name: str, request: FastAPIRequest):
+    _require_ui_session(request)
+    try:
+        return skill_registry.get_skill(skill_name)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(status_code=404, detail="Skill not found.")
 
 
 @app.post("/api/tools/call")

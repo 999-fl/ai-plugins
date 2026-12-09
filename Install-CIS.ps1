@@ -222,12 +222,28 @@ try {
         }
         Start-Sleep -Seconds 10
     }
+    if (-not $validationRunId) {
+        Invoke-Native "gh" @("workflow", "run", "cloud-validation.yml", "--repo", $Repository, "--ref", $Branch)
+        for ($attempt = 0; $attempt -lt 90; $attempt++) {
+            $checks = @(& gh run list --repo $Repository --workflow "cloud-validation.yml" --branch $Branch --limit 20 --json databaseId,status,conclusion,headSha | ConvertFrom-Json)
+            $check = $checks | Where-Object { $_.headSha -eq $commit } | Select-Object -First 1
+            if ($check) {
+                $validationRunId = $check.databaseId
+                if ($check.status -eq "completed") {
+                    if ($check.conclusion -ne "success") { Fail "Source validation failed for commit $commit. See GitHub Actions run $validationRunId." }
+                    break
+                }
+            }
+            Start-Sleep -Seconds 10
+        }
+    }
     if (-not $validationRunId) { Fail "No validation run was found for exact source commit $commit." }
     $validation = (& gh run view $validationRunId --repo $Repository --json status,conclusion,headSha | ConvertFrom-Json)
     if ($validation.status -ne "completed" -or $validation.conclusion -ne "success" -or $validation.headSha -ne $commit) {
         Fail "The exact source commit has not passed CI validation."
     }
 
+    Invoke-Native "gh" @("workflow", "run", "publish-cis-container.yml", "--repo", $Repository, "--ref", $Branch)
     $runId = $null
     for ($attempt = 0; $attempt -lt 90; $attempt++) {
         $runs = @(& gh run list --repo $Repository --workflow "publish-cis-container.yml" --branch $Branch --limit 10 --json databaseId,status,conclusion,headSha | ConvertFrom-Json)

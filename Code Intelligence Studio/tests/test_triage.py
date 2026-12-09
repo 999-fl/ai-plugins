@@ -84,7 +84,7 @@ Tests: 1 failed, 6 passed, 7 total
 
         listing = handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools = listing["result"]["tools"]
-        self.assertEqual(len(tools), 80)
+        self.assertEqual(len(tools), 108)
         self.assertIn("triage_test_failures", {tool["name"] for tool in tools})
         called = handle(
             {

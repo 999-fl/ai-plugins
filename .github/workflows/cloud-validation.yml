@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Validate Oracle Cloud deployment script syntax
+        run: bash -n ../Deploy-Code-Intelligence-Studio-Oracle.sh
       - name: Set up Python
         uses: actions/setup-python@v5
         with:

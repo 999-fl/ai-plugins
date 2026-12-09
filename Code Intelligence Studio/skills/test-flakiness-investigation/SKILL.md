@@ -1,30 +1,27 @@
 ---
 name: test-flakiness-investigation
-description: "Collect repeated-run evidence, timing, environment and failure signatures before changing assertions. Look for shared state, concurrency, network dependence and nondeterministic ordering. Avoid retries that hide defects. Add deterministic synchronization and a regression test."
+description: "Find and remove nondeterminism in tests without weakening assertions."
 ---
 
-# Test flakiness investigation
+# Test Flakiness Investigation
 
-## When to use
-Use this specialist workflow when a task materially involves test flakiness investigation. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Find and remove nondeterminism in tests without weakening assertions.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Collect repeated-run history, failure signatures, environment, test order, concurrency, timing, external dependencies, random seeds and shared resources.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Classify race, clock/timezone, eventual consistency, port collision, leaked state, network dependency, order dependence and resource exhaustion. Reproduce with fixed seed and controlled repetition before changing code.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Run isolated and parallel repetitions, inject deterministic clocks/fakes, verify cleanup, and compare failure rate before/after. Keep assertions meaningful; quarantine only with owner and expiry.
+
+## Deliverables
+Deliver failure taxonomy, reproduction, confirmed cause or next discriminating experiment, fix and flake-rate evidence. Do not add sleeps or retry loops as the default fix.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

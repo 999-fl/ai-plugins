@@ -23,7 +23,7 @@ Implement and verify all of the following before marking the server ChatGPT-read
 
 - Azure is only the compute host and does not determine which OneDrive account is used.
 - OneDrive must use a separate Microsoft OAuth authorization-code + PKCE connection, with delegated `Files.ReadWrite.AppFolder` permission.
-- Persist OneDrive refresh credentials encrypted with a key held in the host's secret configuration, never inside OneDrive itself.
+- Keep the bootstrap refresh credential in the Azure Container Apps secret store. Store the rotated refresh-token state in the OneDrive app folder only as AES-GCM ciphertext, using a key derived from `APP_SECRET` held outside OneDrive. Never store raw tokens in OneDrive.
 - The OneDrive user can be a personal Microsoft account different from the Azure subscription owner.
 - The first-run UI must display the signed-in Microsoft account and require confirmation before creating `Apps/Code Intelligence Studio`.
 - Do not request whole-drive permissions when app-folder permission is sufficient.
@@ -40,7 +40,7 @@ Provide `Install-CIS.ps1` as the single entry point. It should:
 4. Verify the selected Azure subscription is the intended Azure for Students offer. Stop unless the user explicitly confirms the subscription's spending limit is enabled and they will not upgrade to Pay-As-You-Go. A budget alert is not accepted as a hard cap.
 5. Check the repository and branch, enable GitHub Actions permissions, and configure GitHub OIDC federation so no long-lived Azure client secret is needed.
 6. Build/publish the container through GitHub Actions, deploy only the approved Consumption resources, and output the HTTPS MCP URL.
-7. Open the Microsoft consent page for the separate OneDrive account, verify the connected identity, and create the app folder.
+7. Run Microsoft device-code authorization for the separate OneDrive account using an app registration that supports personal and work/school accounts with delegated `Files.ReadWrite.AppFolder` and `User.Read`. Verify the signed-in identity and create the app folder.
 8. Run live health, OAuth discovery, OAuth authorization/PKCE, MCP initialize/tools/list, OneDrive write/read, restart-recovery, and billing-configuration checks.
 9. Stop on any unsupported plan, unverified spending limit, paid add-on, missing HTTPS, OAuth failure, or storage failure. No fallback host, paid tier, or automatic subscription upgrade.
 
@@ -71,4 +71,4 @@ The Python cloud backend now contains a first OAuth 2.1 implementation in `code_
 - Rotating refresh tokens, single-use authorization codes, revocation endpoint and bounded form sizes.
 - Per-tool `_meta.securitySchemes` and MCP 401 `WWW-Authenticate` protected-resource challenge.
 
-The OAuth database stores DCR clients, pending authorizations, codes and refresh-token hashes in SQLite. It must be on durable storage. The cloud endpoint only enables OAuth when `CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT=true`; this is an explicit operator attestation, not an automatic durability detector. The current Azure Bicep template does not set this flag and creates no persistent storage, so the endpoint remains disabled. Do not set the flag until a tested persistent storage provider is implemented. The OneDrive Graph integration and end-to-end ChatGPT connection test remain unfinished.
+The OAuth database stores DCR clients, pending authorizations, codes and refresh-token hashes in SQLite. In cloud mode it is synchronized as AES-GCM-encrypted `system/oauth-state.sqlite3.enc` in the OneDrive app folder through a serialized single-replica adapter. The memory database is likewise synchronized as encrypted `memory/memory.sqlite3.enc`. The bootstrap OneDrive refresh token is held as an Azure Container Apps secret; the latest rotated token is encrypted in OneDrive. The cloud endpoint only enables MCP when `CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT=true`; this is an explicit installer attestation after successful live OneDrive identity, app-folder, encrypted write/read, OAuth database and memory round-trip checks. The Bicep default is false. Live Graph account testing, installer automation and end-to-end ChatGPT interoperability remain unfinished.

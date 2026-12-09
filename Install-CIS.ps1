@@ -222,7 +222,7 @@ try {
 
     Write-Step "Connecting the separate OneDrive account"
     $clientId = Read-Host "OneDrive Microsoft Entra app registration Client ID"
-    if ($clientId -notmatch '^[0-9a-fA-F-]{36}
+    if ($clientId -notmatch "^[0-9a-fA-F-]{36}$") { Fail "A valid OneDrive app registration Client ID is required." }
     $oneDriveTokens = Get-OneDriveBootstrapToken $clientId
     $graphHeaders = @{ Authorization = "Bearer $($oneDriveTokens.access_token)" }
     $account = Invoke-RestMethod -Method Get -Uri 'https://graph.microsoft.com/v1.0/me?$select=id,displayName,userPrincipalName,mail' -Headers $graphHeaders -TimeoutSec 60

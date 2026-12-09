@@ -108,6 +108,27 @@ class OAuthServerTests(unittest.TestCase):
         with self.assertRaises(Exception):
             oauth._client("https://attacker.example/client.json")
 
+    def test_authorization_error_redirect_includes_issuer_and_state(self):
+        with patch.dict("os.environ", self.env, clear=False):
+            registration = self.client.post("/oauth2/register", json={
+                "client_name": "ChatGPT", "redirect_uris": ["https://chatgpt.com/connector_platform_oauth_redirect"],
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"], "token_endpoint_auth_method": "none",
+            })
+            client_id = registration.json()["client_id"]
+            response = self.client.get("/oauth2/authorize", params={
+                "response_type": "token", "client_id": client_id,
+                "redirect_uri": "https://chatgpt.com/connector_platform_oauth_redirect",
+                "scope": "cis:tools offline_access", "state": "error-state",
+                "resource": self.env["PUBLIC_ORIGIN"], "code_challenge": "v" * 43,
+                "code_challenge_method": "S256",
+            }, follow_redirects=False)
+            self.assertEqual(response.status_code, 302)
+            error = parse_qs(urlsplit(response.headers["location"]).query)
+            self.assertEqual(error["error"], ["invalid_request"])
+            self.assertEqual(error["state"], ["error-state"])
+            self.assertEqual(error["iss"], [self.env["PUBLIC_ORIGIN"]])
+
     def test_rejects_unapproved_redirect(self):
         with patch.dict("os.environ", self.env, clear=False):
             bad = self.client.post("/oauth2/register", json={

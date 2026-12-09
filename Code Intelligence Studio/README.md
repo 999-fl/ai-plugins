@@ -12,9 +12,11 @@ The current template has no persistent volume. Repository snapshots and SQLite m
 
 ## MCP authentication and ChatGPT support
 
-The remote `/mcp` endpoint currently uses a bearer token. ChatGPT OAuth is not yet implemented or tested, so this endpoint is not ready for ChatGPT OAuth registration.
+The remote `/mcp` endpoint currently uses a fixed bearer token and is **not yet ChatGPT OAuth-ready**. The target OAuth contract and one-run Windows installer requirements are documented in [OAUTH-AND-INSTALLER.md](OAUTH-AND-INSTALLER.md). Do not register this endpoint with ChatGPT until the OAuth implementation and live interoperability tests pass.
 
-OpenAI currently documents custom remote MCP connections as web-only and available to ChatGPT Business and Enterprise/Edu workspaces; personal Free accounts and the Android app cannot be assumed to support this connection path. The PWA remains usable separately in an Android browser. See OpenAI's [custom MCP connection requirements](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+OpenAI requires OAuth 2.1 authorization-code + PKCE S256, protected-resource and authorization-server metadata, resource/audience binding, per-tool `_meta.securitySchemes`, and correct 401 authentication challenges. An OAuth access token is still sent in the HTTP Bearer header; the fixed manually configured bearer secret must be removed.
+
+OpenAI's current custom remote MCP requirements and account/surface availability are documented at https://developers.openai.com/plugins/build/auth.
 
 ## Tools and skills
 

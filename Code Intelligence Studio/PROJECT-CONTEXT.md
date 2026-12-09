@@ -31,7 +31,7 @@ The intended relationship is:
         -> CIS remote MCP server (tools, skills, project context and memory)
           -> GitHub (source code, version control, CI and releases)
           -> Azure Container Apps (remote HTTPS service)
-          -> Separate OneDrive account (durable user data, when implemented)
+          -> Separate OneDrive account (encrypted durable memory, OAuth state and repository snapshots)
 
 ChatGPT should remain the primary conversational experience. It should select and call CIS tools when a task would benefit from repository inspection, code intelligence, tests, security review, debugging, project memory or another specialist workflow. CIS should return structured evidence and results for ChatGPT to interpret. Skills should guide how work is performed; tools should perform the concrete operations.
 
@@ -78,7 +78,7 @@ The Azure template is deliberately minimal. It is not proof that usage consumes 
 
 The user has a separate Microsoft account with 1 TB of OneDrive storage. It does not need to be the same account that owns the Azure for Students subscription. Azure is the compute host; OneDrive is a separate data identity.
 
-The application must support signing into OneDrive with that separate account using a dedicated Microsoft OAuth flow. It must not assume that Azure and OneDrive identities match.
+The installer signs into the separate OneDrive account using Microsoft device-code OAuth. It must not assume that Azure and OneDrive identities match. The cloud runtime uses the resulting delegated Graph refresh token; the bootstrap refresh token is held as an Azure Container Apps secret and the latest rotated token is stored as AES-GCM ciphertext in the OneDrive app folder.
 
 OneDrive is intended to become the source of truth for durable user data: persistent memory, project records, decisions, notes, custom skills, knowledge references, indexes and important artifacts. The cloud container's local filesystem should become bounded cache/scratch space only.
 
@@ -86,7 +86,7 @@ Use the Microsoft Graph app-specific folder (approot / Apps application folder) 
 
 ### 2.5 Simple Windows installation
 
-The eventual user-facing setup should have one obvious entry point, preferably Install-CIS.ps1 initially, optionally packaged as an MSI or executable later.
+The user-facing setup entry point is the repository-root `Install-CIS.ps1`. It automates prerequisite installation, browser/device-code sign-in, GHCR publication, Azure deployment, OneDrive verification and staged OAuth enablement. A signed MSI/executable wrapper can be added later if useful.
 
 The user should not have to manually clone repositories, assemble commands, create config files, deploy containers, configure OAuth callbacks or diagnose the service by hand. The installer should automate as much as possible and guide the user only through genuinely necessary account sign-ins, consent screens, choices and external prerequisites.
 
@@ -103,7 +103,7 @@ The intended installer must:
 - Be idempotent, support -WhatIf, redact secrets, avoid secrets in logs and provide a careful rollback that deletes only resources the installer created after confirmation.
 - Stop instead of falling back to a paid plan, paid host, static bearer token, unsafe storage option or unverified configuration.
 
-The installer may still require the account owner to complete browser sign-in and consent. A one-file installer does not remove external account ownership, tenant policy, ChatGPT eligibility or Microsoft approval requirements.
+The installer still requires the user to supply a Microsoft Entra app-registration client ID and complete OneDrive device-code sign-in. The app registration must support personal and work/school accounts and delegated `Files.ReadWrite.AppFolder` and `User.Read`. The installer uses a DPAPI-protected local state file to preserve `APP_SECRET` across reruns; losing that file can make existing encrypted OneDrive data unreadable. The installer source exists, but has not yet been executed on a real Windows/Azure/OneDrive account. It still needs explicit `-WhatIf` and confirmation-gated rollback work.
 
 ## 3. System architecture and responsibilities
 
@@ -178,7 +178,7 @@ Storage implementation requirements:
 - Do not say a write is saved until Graph confirms it.
 - Never put refresh tokens, client secrets, passwords or MCP credentials inside OneDrive.
 
-The current repository has not yet implemented the Graph provider, OneDrive OAuth or the storage abstraction. The folder tree and rules are a design target only.
+The repository now contains a Microsoft Graph app-folder provider in `code_intelligence_mcp/onedrive.py`, with six MCP tools, AES-GCM encrypted token rollover, bounded file operations and an encrypted SQLite sync adapter. Cloud memory, OAuth state and imported repository snapshots use this provider when configured. The provider is source-implemented and covered by mocked tests; a live Microsoft account/Graph verification has not yet been run.
 
 ### 3.4 ChatGPT remote MCP authentication
 
@@ -230,7 +230,7 @@ The code is deliberately split into registries and implementation modules. Each 
 
 ### 4.2 Tool implementation modules
 
-The reviewed server registry contains 80 tools, grouped as follows:
+The current server registry contains 114 tools, grouped as follows:
 
 **core.py — 12 base code intelligence tools**
 analyze_code, review_code, create_test_plan, compare_approaches, run_tests, inspect_project, read_project_file, inspect_dependencies, analyze_complexity, inspect_git_changes, explain_error, check_code_secrets.
@@ -256,7 +256,7 @@ project_tree, file_inventory, find_todos, inspect_test_layout, inspect_python_im
 **orchestration.py — 12 composite engineering checks**
 inspect_ci_security, inspect_sql_migrations, inspect_lockfile_alignment, inspect_test_quality, inspect_environment_contract, inspect_web_accessibility, inspect_dead_code_candidates, inspect_release_readiness, inspect_large_files, inspect_migration_inventory, inspect_i18n_parity, inspect_project_health.
 
-**quality_audit.py — 28 additional bounded read-only quality/security diagnostics**\n\nThe total is 12 + 8 + 17 + 5 + 1 + 1 + 24 + 12 + 28 + 6 = 114. The registry count is a source-code inventory, not proof that all future target functionality exists or that every tool has been live-tested in a deployed instance.
+**quality_audit.py — 28 additional bounded read-only quality/security diagnostics**\n\nThe total is 12 + 8 + 17 + 5 + 1 + 1 + 24 + 12 + 28 + 6 = 114. The registry count is a source-code inventory, not proof that every tool has been live-tested in a deployed instance.
 
 ### 4.3 What the existing tools actually do
 
@@ -292,11 +292,11 @@ Do not broaden tool privileges casually. Destructive, external, costly or produc
 memory.py is a transport-independent SQLite memory store, schema version 2. It currently supports the categories fact, preference, architecture, decision, fix, failed_approach, progress, blocker, lesson, handover and correction. It validates/bounds content and redacts several credential formats before persistence. It deduplicates identical entries and provides search/list/delete/statistics tools.
 
 Important limitations:
-- This is local SQLite memory, not OneDrive-backed memory.
-- The current implementation reports encrypted=false; the SQLite database is not encrypted by this package.
+- In local STDIO mode, memory uses local SQLite. In cloud mode with OneDrive credentials configured, the memory database is synchronized as AES-GCM encrypted `memory/memory.sqlite3.enc` in the OneDrive app folder. A temporary local working copy exists during an operation.
+- Local-mode SQLite remains unencrypted. Cloud-mode OneDrive database files are AES-GCM encrypted before upload; temporary local working copies are not encrypted by this package.
 - In the cloud template it is stored under /data, which has no persistent volume.
 - Therefore it must not be described as durable cloud memory today.
-- No refresh token or secret should be stored in the database or OneDrive folder.
+- Raw refresh tokens, passwords and client secrets must never be stored in OneDrive. The latest refresh token is stored only as AES-GCM ciphertext, with the encryption key derived from `APP_SECRET` held in Azure Container Apps secrets.
 
 
 ### 4.6 Additional quality_audit.py registry — 28 tools
@@ -458,14 +458,14 @@ Changes present in this branch include:
 - OAUTH-AND-INSTALLER.md specifying the ChatGPT OAuth contract and intended installer.
 - Dockerfile for the FastAPI/PWA/MCP service.
 
-The current branch's README accurately warns that remote /mcp still uses a fixed bearer token and is not ChatGPT OAuth-ready; it also warns that container snapshots and SQLite can be lost because persistent storage is not configured.
+The current branch's README documents OAuth 2.1 DCR/PKCE source implementation, OneDrive encrypted persistence, the root installer and remaining live verification. The remote `/mcp` endpoint fails closed until the installer proves durable OneDrive state and deploys with `oauthStatePersistent=true`.
 
 ### Known stale documentation/workflow items requiring cleanup
 
 These must be checked and resolved before declaring the project ready:
 - .github/workflows/windows-installer.yml still refers to old deployment paths and old Fly.io/Oracle installer artefacts. It expects Deploy-Code-Intelligence-Studio.ps1, Install-Code-Intelligence-Studio.ps1 and an Oracle deployer that are not present in the reviewed branch tree. Its trigger branches also do not align with the currently reviewed PR head/base. Treat this workflow as stale/broken until rewritten or removed and CI confirms it.
 - Root WINDOWS-INSTALLER.md describes a different older 0.7.4 Windows local companion setup using an OpenAI Secure MCP Tunnel ID and runtime API key. That is not the desired Azure-hosted OAuth/OneDrive one-run installer. The script it documents is not present in the reviewed branch tree. Reconcile or clearly archive this legacy document.
-- The cloud-validation workflow's PR target branches should be checked against the active PR base. In the reviewed snapshot it targets main and feat/windows-web-companion-v0.8.0, while PR #3 targets feat/code-intelligence-cloud-installer. Push validation may still occur on the feature branch, but PR-trigger alignment needs fixing.
+- The cloud-validation workflow now runs on pull requests without a branch allowlist and validates the Windows installer syntax, Python package, PWA, tests, container and Bicep.
 - Keep old tunnel-based/local companion documentation from being confused with the new remote-hosted endpoint. The new target should not depend on a home PC, tunnel daemon or manually managed static bearer secret.
 
 ## 7. Exact current implementation status at the review snapshot
@@ -476,17 +476,17 @@ These must be checked and resolved before declaring the project ready:
 | Registered MCP tools | Implemented in source | 108 registered tools; independent 100+ target met; CI verification pending |
 | Specialist skills | Implemented in source | 105 SKILL.md folders exposed through resources/prompts; independent 100+ target met; CI verification pending |
 | Cloud FastAPI/PWA | Implemented in source | Login, workspace import, tools/skills APIs and POST /mcp |
-| GitHub repository import | Implemented in source | Repository listing/import and bounded ZIP extraction |
+| GitHub repository import | Implemented in source | Repository listing/import, bounded ZIP extraction and encrypted OneDrive snapshot/restore |
 | Azure hosting template | Present, not deployed | Consumption Container Apps Bicep and Docker image design |
 | Azure billing guardrails | Documented/design | Must verify actual student subscription limit before deployment |
-| ChatGPT OAuth | Implemented in source; not deployment-ready | DCR + authorization-code/PKCE + resource-bound tokens; endpoint fails closed until durable OAuth state is verified |
-| OneDrive OAuth/Graph | Not implemented | Storage folder/layout and delegated-permission design documented; needed for durable OAuth state and memory |
-| Durable OneDrive memory | Not implemented | Current memory remains unencrypted SQLite; cloud OAuth DB also needs a durable provider |
+| ChatGPT OAuth | Implemented in source; not deployment-ready | DCR + authorization-code/PKCE + resource-bound tokens; endpoint fails closed until installer verifies OneDrive state and sets `oauthStatePersistent=true` |
+| OneDrive OAuth/Graph | Implemented in source; not live-tested | Device-code bootstrap, Graph app-folder client, encrypted token rollover and six bounded MCP tools; installer requires app-registration client ID |
+| Durable OneDrive memory | Implemented in source; not live-tested | Cloud memory and OAuth state use AES-GCM encrypted SQLite files synchronized to OneDrive; workspace snapshots are also stored there |
 | Storage provider abstraction | Not implemented | Local filesystem/database are still used |
-| One-run cloud installer | Not implemented on reviewed branch | Requirements documented; no current Install-CIS.ps1 entry point |
+| One-run cloud installer | Implemented in source; not run on Windows | Root `Install-CIS.ps1` installs CLIs, checks student spending limit, publishes GHCR image, signs into OneDrive, deploys and verifies storage; DPAPI state preserves APP_SECRET |
 | Live cloud deployment | Not done | No Azure resources had been created at PR #3 review |
-| Live ChatGPT connection test | Not done | OAuth not implemented |
-| Live OneDrive persistence/recovery test | Not done | Graph provider not implemented |
+| Live ChatGPT connection test | Not done | OAuth source implemented; actual ChatGPT connector registration, DCR and Android/desktop client interoperability remain unverified |
+| Live OneDrive persistence/recovery test | Not done | Mocked CI tests cover encryption/SQLite/workspace restore; real Graph account round-trip and scale-to-zero recovery remain unverified |
 | CI health | Must verify live | Workflow definitions exist; do not assume a green run without inspecting it |
 
 The repository contains tests for advanced tools, call graph, cloud routes/security, extended tools, memory, orchestration, packaging, project audit and failure triage:
@@ -579,11 +579,11 @@ Do not call the project complete until all of these gates pass.
 1. Reconcile stale installer/workflow files and align CI triggers before relying on CI as a quality gate.
 2. Audit the current 80-tool registry for duplicates, weak functionality, poor schemas and missing high-value engineering capabilities.
 3. Add and test the next genuinely useful tool/skill groups until both independent 100+ targets are reached.
-4. Build the storage-provider interface and implement OneDrive Graph app-folder access, starting with safe OAuth, manifest, ETag writes, conflict handling and restart recovery.
-5. Implement the ChatGPT-compatible OAuth authorization server/resource metadata and protect the remote MCP endpoint; remove fixed bearer configuration.
+4. Complete live OneDrive Graph verification and test encrypted OAuth, memory and repository snapshot recovery across a real Container Apps scale-to-zero/restart cycle.
+5. Validate the implemented ChatGPT OAuth DCR/PKCE server against the actual ChatGPT custom MCP connector and correct any interoperability differences.
 6. Add integration and security tests for ChatGPT OAuth and the separate OneDrive identity.
-7. Implement the idempotent Install-CIS.ps1 around Azure/GitHub OIDC and Microsoft sign-in, with billing preflight and safe rollback.
-8. Verify Azure template and deployment in the authorised student subscription without adding paid resources.
+7. Finish installer hardening: add `-WhatIf`, explicit confirmation-gated rollback, robust error recovery and a clean Windows 10/11 end-to-end run.
+8. Verify Azure template and deployment in the authorised student subscription without adding paid resources; do not create or upgrade resources without the owner's approval.
 9. Run full live acceptance tests, then publish a clearly versioned release and update all advertised counts/status.
 10. Only then describe CIS as one-run installable, OneDrive-persistent and ChatGPT OAuth-compatible.
 
@@ -610,8 +610,8 @@ Do not call the project complete until all of these gates pass.
 4. **Azure account vs OneDrive account:** They may be different Microsoft identities and must have separate authentication.
 5. **Azure credit vs free hosting:** Student credit may be used; the £0.00 requirement is about preventing out-of-pocket charges, not promising unlimited zero-consumption compute.
 6. **Scale-to-zero vs durable data:** Scale-to-zero saves idle compute but does not preserve local container data.
-7. **Memory source code vs durable cloud memory:** SQLite tools exist, but current cloud memory is not OneDrive-backed or encrypted.
-8. **Installer specification vs installer implementation:** OAUTH-AND-INSTALLER.md is a target contract. It does not mean Install-CIS.ps1 exists.
+7. **Memory source code vs durable cloud memory:** Local mode uses SQLite. Cloud mode synchronizes AES-GCM encrypted SQLite files to OneDrive; live Graph and scale-to-zero recovery still need verification.
+8. **Installer source vs verified installer:** `Install-CIS.ps1` now exists and is syntax-checked by CI; it has not yet been run end-to-end on the owner's Windows/Azure/OneDrive accounts.
 9. **Public repository vs public user data:** The source repository is public; the hosted instance and its memory/projects are intended to remain private to the owner.
 10. **Tool execution vs sandboxing:** Fixed commands and tests can still execute project-controlled code with service-user permissions. Do not call this sandboxed.
 
@@ -624,8 +624,8 @@ Do not call the project complete until all of these gates pass.
 
 The `onedrive.py` module provides six bounded MCP operations: `onedrive_status`, `onedrive_ensure_structure`, `onedrive_list_files`, `onedrive_read_file`, `onedrive_write_file` and `onedrive_delete_file`. It uses Microsoft Graph delegated access to the application-specific OneDrive folder only. The connected Microsoft account is independent of the Azure subscription account.
 
-The provider encrypts the rotated OneDrive refresh token, the OAuth SQLite database and the cloud memory SQLite database with AES-GCM using a key derived from `APP_SECRET` before writing them to OneDrive. A bootstrap refresh token is held separately as an Azure Container Apps secret. On cold start the service redeems that bootstrap token, retrieves the newest encrypted refresh token from the app folder and resumes. Microsoft documents that refresh tokens are replaced on use but old refresh tokens are not immediately revoked; the bootstrap credential can nevertheless expire or be revoked, in which case the owner must reconnect. Do not log or expose it.
+The provider encrypts the rotated OneDrive refresh token, the OAuth SQLite database and the cloud memory SQLite database with AES-GCM using a key derived from `APP_SECRET` before writing them to OneDrive. A bootstrap refresh token is held separately as an Azure Container Apps secret. On cold start the service redeems that bootstrap token, retrieves the newest encrypted refresh token from the app folder and resumes. Microsoft documents a 90-day default refresh-token lifetime for non-SPA flows; the bootstrap token is not automatically updated in Azure, so the owner must periodically rerun the installer or reconnect if it expires or is revoked. Do not log or expose it.
 
 Cloud memory now uses an encrypted SQLite file in `memory/memory.sqlite3.enc` when OneDrive credentials are configured. OAuth client registrations, pending codes and refresh-token hashes use an encrypted SQLite file in `system/oauth-state.sqlite3.enc`. Both databases are synchronized through a per-file process lock and written back to OneDrive when the connection closes. This is a single-replica design; do not increase replicas without distributed locking and conflict-safe database semantics.
 
-The installer and live Microsoft Graph tests are still outstanding. The Azure template defaults `oauthStatePersistent=false`; the installer must test account identity, app-folder creation, encrypted read/write, OAuth database round-trip and memory round-trip before deploying a second revision with this flag true. GitHub CI uses mocked provider tests and does not prove a live OneDrive account connection. Imported GitHub workspaces are still held in the container's local workspace directory and need OneDrive snapshot persistence before they are durable.
+The installer source now performs account identity checks, app-folder creation, encrypted file round-trip, encrypted OAuth database reopen, encrypted memory round-trip and only then enables `oauthStatePersistent=true`. GitHub CI uses mocked provider tests and does not prove a live OneDrive account connection. Imported GitHub workspace snapshots are now written as bounded ZIPs to `projects/<workspace-id>/` and restored on demand; real Graph and scale-to-zero recovery remain unverified.

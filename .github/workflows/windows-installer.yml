@@ -1,0 +1,53 @@
+name: Windows installer validation
+
+on:
+  push:
+    branches:
+      - feat/code-intelligence-cloud-installer
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Parse PowerShell installer
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:GITHUB_WORKSPACE 'Install-Code-Intelligence-Studio.ps1'
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }
+          Write-Host 'Installer PowerShell syntax parsed successfully.'
+
+      - name: Run Code Intelligence Studio unit tests
+        shell: pwsh
+        run: |
+          Set-Location (Join-Path $env:GITHUB_WORKSPACE 'Code Intelligence Studio')
+          $env:PYTHONPATH = (Get-Location).Path
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish single-file installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Code-Intelligence-Studio-Windows-Installer
+          path: Install-Code-Intelligence-Studio.ps1
+          if-no-files-found: error

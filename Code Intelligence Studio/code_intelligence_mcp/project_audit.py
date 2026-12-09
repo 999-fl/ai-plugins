@@ -8,6 +8,7 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 from typing import Any
+from importlib.util import resolve_name
 from urllib.parse import urlsplit, urlunsplit
 
 from . import core
@@ -168,7 +169,7 @@ def detect_python_import_cycles(project_root: str | None = None, max_cycles: int
                 try:
                     base = "." * node.level + (node.module or "")
                     if node.level:
-                        resolved = __import__("importlib.util").util.resolve_name(base, package)
+                        resolved = resolve_name(base, package)
                     else:
                         resolved = base
                     if resolved in modules:

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from code_intelligence_mcp import project_audit
+from code_intelligence_mcp import project_audit, server, skills
 
 
 class ProjectAuditTests(unittest.TestCase):
@@ -70,6 +70,14 @@ class ProjectAuditTests(unittest.TestCase):
         self.assertEqual(compose["compose_files"][0]["services"], ["api", "worker"])
         jobs = project_audit.inspect_ci_jobs(str(self.root))
         self.assertEqual(jobs["workflows"][0]["jobs"], ["lint", "test"])
+
+    def test_complete_registry_has_unique_tools_and_discoverable_skills(self):
+        tools = server.list_tools()
+        names = [item["name"] for item in tools]
+        self.assertGreaterEqual(len(names), 80)
+        self.assertEqual(len(names), len(set(names)))
+        self.assertGreaterEqual(len(skills.list_skills()), 46)
+        self.assertIn("project-audit", {item["name"] for item in skills.list_skills()})
 
     def test_tool_dispatch_and_project_metrics(self):
         metrics = project_audit.call_tool("project_metrics", {"project_root": str(self.root)})

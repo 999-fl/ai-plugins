@@ -1,9 +1,9 @@
-name: Code Intelligence Studio cloud validation
+name: Code Intelligence Studio validation
 
 on:
   push:
     branches:
-      - feat/code-intelligence-cloud-installer
+      - feat/azure-students-zero-cost
   pull_request:
     branches:
       - feat/windows-web-companion-v0.8.0
@@ -20,19 +20,15 @@ jobs:
       run:
         working-directory: Code Intelligence Studio
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Validate Oracle Cloud deployment script syntax
-        run: bash -n ../Deploy-Code-Intelligence-Studio-Oracle.sh
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install cloud extras
         run: python -m pip install --upgrade pip && python -m pip install -e ".[cloud]"
       - name: Compile Python package
         run: python -m compileall -q code_intelligence_mcp
-      - name: Validate PWA JavaScript and manifest
+      - name: Validate PWA assets
         run: |
           node --check code_intelligence_mcp/web/assets/app.js
           node --check code_intelligence_mcp/web/sw.js
@@ -41,3 +37,6 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build production container
         run: docker build -t code-intelligence-studio:ci .
+      - name: Validate Azure Bicep template
+        working-directory: .
+        run: az bicep build --file azure/main.bicep --stdout > /dev/null

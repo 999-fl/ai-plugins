@@ -14,7 +14,7 @@ The current template has no persistent volume. Repository snapshots and SQLite m
 
 ## MCP authentication and ChatGPT support
 
-The remote `/mcp` endpoint currently uses a fixed bearer token and is **not yet ChatGPT OAuth-ready**. The target OAuth contract and one-run Windows installer requirements are documented in [OAUTH-AND-INSTALLER.md](OAUTH-AND-INSTALLER.md). Do not register this endpoint with ChatGPT until the OAuth implementation and live interoperability tests pass.
+The remote `/mcp` endpoint now has an OAuth 2.1 authorization-code + PKCE server with DCR, resource-bound short-lived tokens, rotating refresh tokens and per-tool OAuth security metadata. It is **not deployment-ready yet**: MCP access fails closed until the OAuth database is confirmed durable across scale-to-zero/replacement. The OneDrive-backed persistence layer and live ChatGPT interoperability test remain outstanding. The implementation and installer requirements are documented in [OAUTH-AND-INSTALLER.md](OAUTH-AND-INSTALLER.md).
 
 OpenAI requires OAuth 2.1 authorization-code + PKCE S256, protected-resource and authorization-server metadata, resource/audience binding, per-tool `_meta.securitySchemes`, and correct 401 authentication challenges. An OAuth access token is still sent in the HTTP Bearer header; the fixed manually configured bearer secret must be removed.
 

@@ -370,11 +370,14 @@ async def authorize(request: Request):
     query = request.query_params
     client_id = query.get("client_id", "")
     redirect_uri = query.get("redirect_uri", "")
+    state = query.get("state", "")
+    trusted_redirect = False
     try:
         client = _client(client_id)
         redirects = json.loads(client["redirect_uris"])
         if redirect_uri not in redirects:
             raise HTTPException(status_code=400, detail="Redirect URI is not registered.")
+        trusted_redirect = True
         if query.get("response_type") != "code":
             raise HTTPException(status_code=400, detail="Unsupported response type.")
         if query.get("code_challenge_method") != "S256":
@@ -388,7 +391,6 @@ async def authorize(request: Request):
         requested_scopes = scope.split()
         if SCOPE not in requested_scopes or OFFLINE_SCOPE not in requested_scopes:
             raise HTTPException(status_code=400, detail="Both cis:tools and offline_access scopes are required.")
-        state = query.get("state", "")
         if not state or len(state) > 1024:
             raise HTTPException(status_code=400, detail="OAuth state is required.")
         request_id = secrets.token_urlsafe(32)
@@ -401,6 +403,16 @@ async def authorize(request: Request):
         return HTMLResponse(html, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
     except (HTTPException, ValueError, TypeError) as exc:
         detail = exc.detail if isinstance(exc, HTTPException) else "Invalid OAuth request."
+        # Once both the client and callback have been validated, issuer errors
+        # must return through that callback with state and iss (RFC 9207).
+        if trusted_redirect and state and len(state) <= 1024:
+            params = {"error": "invalid_request", "error_description": str(detail),
+                      "state": state, "iss": _origin()}
+            return RedirectResponse(
+                redirect_uri + ("&" if "?" in redirect_uri else "?") + urlencode(params),
+                status_code=302,
+                headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+            )
         return _oauth_error("invalid_request", str(detail))
 
 

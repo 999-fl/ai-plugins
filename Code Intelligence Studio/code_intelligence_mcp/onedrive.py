@@ -29,7 +29,7 @@ MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_LIST_ITEMS = 500
 
 
-class OneDriveError(RuntimeError):
+class OneDriveError(ValueError):
     """Safe, user-facing OneDrive operation error."""
 
 
@@ -171,7 +171,16 @@ class OneDriveAppFolder:
         bootstrap_access = bootstrap["access_token"]
         saved = self._load_saved_refresh(bootstrap_access)
         active = saved or self.bootstrap
-        data = self._refresh(active) if saved else bootstrap
+        if saved:
+            try:
+                data = self._refresh(active)
+            except OneDriveError:
+                # A saved token may have been revoked while the bootstrap credential
+                # remains valid. Recover from the separately stored Azure secret.
+                active = self.bootstrap
+                data = bootstrap
+        else:
+            data = bootstrap
         refresh = data.get("refresh_token") or active
         self._save_refresh(data["access_token"], refresh)
         self._access_token = data["access_token"]
@@ -271,3 +280,82 @@ class OneDriveAppFolder:
                 "storage": "Microsoft Graph OneDrive app folder",
                 "bootstrap_secret_configured": bool(self.bootstrap),
                 "encrypted_token_state": "Apps/" + TOKEN_STATE_FILE}
+
+
+def _client() -> OneDriveAppFolder:
+    return OneDriveAppFolder()
+
+
+def onedrive_status() -> dict[str, Any]:
+    return _client().status()
+
+
+def onedrive_ensure_structure() -> dict[str, Any]:
+    return _client().ensure_structure()
+
+
+def onedrive_list_files(path: str = "") -> dict[str, Any]:
+    return _client().list_folder(path)
+
+
+def onedrive_read_file(path: str) -> dict[str, Any]:
+    content = _client().read_file(path)
+    if len(content) > 1_000_000:
+        raise ValueError("Text file exceeds the 1 MB MCP read limit.")
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("The requested OneDrive item is not UTF-8 text.") from exc
+    return {"path": _safe_path(path), "content": text, "bytes": len(content)}
+
+
+def onedrive_write_file(path: str, content: str, expected_etag: str | None = None,
+                        create_only: bool = False) -> dict[str, Any]:
+    if not isinstance(content, str) or len(content.encode("utf-8")) > 1_000_000:
+        raise ValueError("Text content must be UTF-8 and at most 1 MB.")
+    return _client().write_file(_safe_path(path), content.encode("utf-8"),
+                                if_match=expected_etag, create_only=create_only)
+
+
+def onedrive_delete_file(path: str, expected_etag: str | None = None) -> dict[str, Any]:
+    return _client().delete_file(_safe_path(path), if_match=expected_etag)
+
+
+TOOL_FUNCTIONS = {
+    "onedrive_status": onedrive_status,
+    "onedrive_ensure_structure": onedrive_ensure_structure,
+    "onedrive_list_files": onedrive_list_files,
+    "onedrive_read_file": onedrive_read_file,
+    "onedrive_write_file": onedrive_write_file,
+    "onedrive_delete_file": onedrive_delete_file,
+}
+TOOL_SCHEMAS = {
+    "onedrive_status": {},
+    "onedrive_ensure_structure": {},
+    "onedrive_list_files": {"path": {"type": "string"}},
+    "onedrive_read_file": {"path": {"type": "string"}},
+    "onedrive_write_file": {"path": {"type": "string"}, "content": {"type": "string"},
+                            "expected_etag": {"type": "string"}, "create_only": {"type": "boolean"}},
+    "onedrive_delete_file": {"path": {"type": "string"}, "expected_etag": {"type": "string"}},
+}
+TOOL_DESCRIPTIONS = {
+    "onedrive_status": "Check the connected Microsoft account and CIS OneDrive app-folder status without exposing tokens.",
+    "onedrive_ensure_structure": "Create or verify the standard Code Intelligence Studio folder structure inside the app-specific OneDrive folder.",
+    "onedrive_list_files": "List bounded metadata for files and folders inside the CIS OneDrive app folder.",
+    "onedrive_read_file": "Read a UTF-8 text file from the CIS OneDrive app folder, bounded to 1 MB.",
+    "onedrive_write_file": "Write a UTF-8 text file to the CIS OneDrive app folder; use expected_etag for conditional updates or create_only for new files.",
+    "onedrive_delete_file": "Delete a file inside the CIS OneDrive app folder, optionally guarded by its expected ETag.",
+}
+
+
+def list_tools() -> list[dict[str, Any]]:
+    return [{"name": name, "description": TOOL_DESCRIPTIONS[name],
+             "inputSchema": {"type": "object", "properties": TOOL_SCHEMAS[name],
+                             "required": [key for key in ("path", "content") if key in TOOL_SCHEMAS[name] and key in {"path", "content"}]}}
+            for name in TOOL_FUNCTIONS]
+
+
+def call_tool(name: str, arguments: dict[str, Any] | None = None) -> Any:
+    if name not in TOOL_FUNCTIONS:
+        raise ValueError(f"Unknown OneDrive tool: {name}")
+    return TOOL_FUNCTIONS[name](**(arguments or {}))

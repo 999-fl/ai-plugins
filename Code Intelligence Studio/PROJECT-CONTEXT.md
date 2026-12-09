@@ -334,7 +334,7 @@ This module adds bounded, read-only diagnostics and is registered by extended.py
 These checks inspect repository text/AST/configuration only. They do not execute code, contact services, validate cloud deployments or replace full security tools. All return bounded structured output with explicit heuristic limitations.
 ## 5. The 105 current specialist skills
 
-The following 105 individual SKILL.md files are present in the reviewed branch and dynamically discoverable by skills.py:
+The reviewed branch contains **105 individual `SKILL.md` files**. They are dynamically discoverable by `skills.py`, exposed as MCP resources and prompts, and each is a distinct engineering workflow. The repository inventory is:
 
 1. accessibility-engineering
 2. adversarial-verification
@@ -442,7 +442,7 @@ The following 105 individual SKILL.md files are present in the reviewed branch a
 104. webhook-security
 105. workflow-customisation
 
-The independent 100+ skills target is met in source. Skills are dynamically loaded from the skills directory and exposed through MCP resources and prompts. Each added specialist file includes domain-specific usage guidance, evidence mapping, risk review, implementation, verification, handoff expectations and failure modes. Continue to review for domain-specific depth and avoid adding duplicate/filler entries.
+The count is based on actual files in `Code Intelligence Studio/skills/`, not a metadata claim. Skills must remain useful, task-specific instructions with workflows, evidence requirements, safety boundaries and expected outputs. Avoid duplicates or superficial files added only to inflate the count.
 ## 6. Repository changes and design decisions already present
 
 The project has evolved from earlier local companion and tunnel-oriented work toward a remote Azure-hosted MCP service.

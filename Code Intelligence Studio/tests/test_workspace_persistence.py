@@ -13,6 +13,15 @@ class FakeOneDrive:
     def ensure_folder(self, path):
         return {"folder": path}
 
+    def encrypt_blob(self, content, purpose):
+        return ("enc:" + purpose + ":").encode() + content
+
+    def decrypt_blob(self, content, purpose):
+        prefix = ("enc:" + purpose + ":").encode()
+        if not content.startswith(prefix):
+            raise ValueError("bad test encryption")
+        return content[len(prefix):]
+
     def write_file(self, path, content, **kwargs):
         self.files[path] = content
         return {"saved": True}
@@ -48,8 +57,8 @@ class WorkspacePersistenceTests(unittest.TestCase):
                 cloud, "_workspace_dir", return_value=base
             ), patch.object(onedrive, "_client", return_value=fake):
                 cloud._persist_workspace(workspace_id, folder, metadata)
-                self.assertIn(f"projects/{workspace_id}/workspace.zip", fake.files)
-                self.assertIn(f"projects/{workspace_id}/metadata.json", fake.files)
+                self.assertIn(f"projects/{workspace_id}/workspace.zip.enc", fake.files)
+                self.assertIn(f"projects/{workspace_id}/metadata.json.enc", fake.files)
                 import shutil
                 shutil.rmtree(folder)
                 restored = cloud._workspace_path(workspace_id)

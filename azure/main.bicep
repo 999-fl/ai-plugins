@@ -15,6 +15,16 @@ param appSecret string
 @description('Canonical HTTPS app origin; supply the generated app URL on the second deployment after the first deployment creates it.')
 param publicOrigin string = ''
 
+@description('Microsoft Entra app registration supporting personal and work/school accounts with delegated Files.ReadWrite.AppFolder and User.Read.')
+param onedriveClientId string
+
+@secure()
+@description('Bootstrap refresh token obtained by the installer from the separate OneDrive account. Stored as an Azure Container Apps secret.')
+param onedriveBootstrapRefreshToken string
+
+@description('Set true only after the installer verifies encrypted OAuth state round-trips to the OneDrive app folder.')
+param oauthStatePersistent bool = false
+
 @description('Unique, globally available Container Apps environment name.')
 param environmentName string
 
@@ -46,6 +56,10 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'app-secret'
           value: appSecret
+        }
+        {
+          name: 'onedrive-bootstrap-refresh-token'
+          value: onedriveBootstrapRefreshToken
         }
       ]
       ingress: {
@@ -88,6 +102,18 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'APP_SECRET'
               secretRef: 'app-secret'
+            }
+            {
+              name: 'ONEDRIVE_CLIENT_ID'
+              value: onedriveClientId
+            }
+            {
+              name: 'ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN'
+              secretRef: 'onedrive-bootstrap-refresh-token'
+            }
+            {
+              name: 'CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT'
+              value: string(oauthStatePersistent)
             }
             {
               name: 'PUBLIC_ORIGIN'

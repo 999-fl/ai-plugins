@@ -21,6 +21,9 @@ class OAuthServerTests(unittest.TestCase):
             "APP_SECRET": "s" * 48,
             "PUBLIC_ORIGIN": "https://cis.example.test",
             "CODE_INTELLIGENCE_DATA_DIR": self.temp.name,
+            "CODE_INTELLIGENCE_OAUTH_DB": self.temp.name + "/oauth.sqlite3",
+            "ONEDRIVE_CLIENT_ID": "test-client-id",
+            "ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN": "test-bootstrap-refresh-token",
             "CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT": "true",
         }
         self.client = TestClient(cloud.app)

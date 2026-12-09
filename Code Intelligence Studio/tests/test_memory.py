@@ -209,6 +209,39 @@ class PersistentMemoryTests(unittest.TestCase):
         self.assertEqual(store.database_path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(store.database_path.parent.stat().st_mode & 0o777, 0o700)
 
+    def test_cloud_memory_uses_encrypted_onedrive_sqlite(self):
+        remote = {}
+        provider = object.__new__(onedrive.OneDriveAppFolder)
+        provider.secret = "s" * 48
+
+        def read_file(path):
+            if path not in remote:
+                raise onedrive.OneDriveError("Microsoft Graph request failed with HTTP 404.")
+            return provider.decrypt_blob(remote[path], "memory-database-v1")
+
+        def write_file(path, content, **kwargs):
+            remote[path] = content
+            return {"saved": True}
+
+        with patch.dict(os.environ, {
+            "CODE_INTELLIGENCE_MEMORY_DB": str(Path(self.tmp.name, "cloud-memory.sqlite3")),
+            "ONEDRIVE_CLIENT_ID": "test-client",
+            "ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN": "test-bootstrap",
+        }, clear=False), patch.object(provider, "read_file", side_effect=read_file), patch.object(
+            provider, "write_file", side_effect=write_file
+        ), patch.object(provider, "list_folder", return_value={
+            "items": [{"name": "memory.sqlite3.enc", "size": 512}]
+        }), patch.object(onedrive, "_client", return_value=provider):
+            saved = memory.MemoryStore().save("Cloud memory persists through OneDrive.", project="atlas")
+            restored = memory.MemoryStore().search("Cloud memory persists", project="atlas")
+            stats = memory.MemoryStore().stats()
+        self.assertEqual(restored["count"], 1)
+        self.assertEqual(restored["memories"][0]["memory_id"], saved["memory_id"])
+        self.assertTrue(stats["encrypted"])
+        self.assertIn("OneDrive", stats["database_path"])
+        self.assertIn("memory/memory.sqlite3.enc", remote)
+        self.assertNotIn(b"Cloud memory persists", remote["memory/memory.sqlite3.enc"])
+
     def test_mcp_registers_all_tool_packs_and_memory_tools(self):
         self.assertEqual(len(LEGACY_TOOL_NAMES), 49)
         listed = list_tools()

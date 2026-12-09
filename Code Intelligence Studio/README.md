@@ -1,6 +1,6 @@
 # Code Intelligence Studio 0.8.0
 
-Private engineering workspace for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 108 registered tools and 105 specialist skills, discoverable through MCP. The optional local STDIO MCP mode remains available.
+Private engineering workspace for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 114 registered tools and 105 specialist skills, discoverable through MCP. The optional local STDIO MCP mode remains available.
 
 > **Project handoff:** [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) is the canonical long-form record of the end goal, architecture, implementation status, requirements and remaining work.
 
@@ -22,7 +22,7 @@ OpenAI's current custom remote MCP requirements and account/surface availability
 
 ## Tools and skills
 
-The registry contains 108 engineering tools and 105 specialist skills. Tools are exposed through MCP `tools/list`; skill metadata and full instructions are available through MCP resources/prompts. This package does not itself provide a hosted LLM or claim a full automatic multi-agent runtime.
+The registry contains 114 engineering tools and 105 specialist skills. Tools are exposed through MCP `tools/list`; skill metadata and full instructions are available through MCP resources/prompts. This package does not itself provide a hosted LLM or claim a full automatic multi-agent runtime.
 
 ## Execution and security
 

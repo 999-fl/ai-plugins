@@ -1,12 +1,12 @@
 ---
 name: release-readiness
-description: "Prepare evidence-based software releases with version consistency, reproducible builds, changelog, migration, security and rollback checks."
+description: "Evaluate release hygiene, changelog, licensing, CI gates, dependency locks, versioning and rollback readiness."
 ---
+# Release readiness
 
-# Release Readiness
-
-Inspect version metadata across manifests, lockfiles, changelog, CI, tests, packaging, generated assets, migrations, signing and deployment configuration. Identify uncommitted changes and ensure the release scope is intentional.
-
-Verify build and tests from a clean/reproducible state where available. Review dependency locks, provenance, license notices, secret exposure, API compatibility and migration rollback. Confirm artifacts are the exact outputs of the current source and record hashes when useful.
-
-Never publish, deploy, tag, sign, upload or alter production state without explicit authorization. A checklist is not a release certification; state what was actually built, tested and not tested.
+1. Inspect changelog, license/notice files, version declarations, lockfiles and release workflows.
+2. Confirm CI gates actually run and are required before publication; inspect provider run evidence if available.
+3. Check artifact provenance, reproducible build inputs, signing, checksums and publication permissions.
+4. Verify migration/rollback notes, data persistence and compatibility constraints.
+5. Do not infer legal compliance from a license-file preview or release readiness from static metadata alone.
+6. Produce a go/no-go report with evidence, blockers and explicitly unverified items.

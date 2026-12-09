@@ -2,7 +2,7 @@
 
 Cloud-first private engineering workspace. The cloud PWA runs on a persistent host so it remains available while your personal devices are offline. The optional local STDIO MCP mode remains available.
 
-ChatGPT-first engineering intelligence for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 56 tools in the optional local MCP server and a specialist skill library.
+ChatGPT-first engineering intelligence for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 80 tools and 46 specialist skills, all discoverable through MCP.
 
 
 ## Cloud PWA (0.8.0)
@@ -61,4 +61,4 @@ This package contains ChatGPT skills/instructions and a separately runnable stdi
 
 ## Verification
 
-Run `python -m unittest discover -s tests -v`. Tests cover memory persistence, migrations, deduplication, ranking, project isolation, secret redaction, deletion, test-log parsing, MCP registration, and compatibility with all 49 existing engineering tools. Heuristic checks are indicators, not authoritative security, accessibility, coverage or release certifications.
+Run `python -m unittest discover -s tests -v`. Tests cover memory persistence, migrations, deduplication, ranking, project isolation, secret redaction, deletion, test-log parsing, MCP registration, and compatibility with the full 80-tool engineering registry. Heuristic checks are indicators, not authoritative security, accessibility, coverage or release certifications.

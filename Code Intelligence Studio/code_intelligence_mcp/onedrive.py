@@ -282,8 +282,14 @@ class OneDriveAppFolder:
                 "encrypted_token_state": "Apps/" + TOKEN_STATE_FILE}
 
 
+_CLIENT: OneDriveAppFolder | None = None
+
+
 def _client() -> OneDriveAppFolder:
-    return OneDriveAppFolder()
+    global _CLIENT
+    if _CLIENT is None:
+        _CLIENT = OneDriveAppFolder()
+    return _CLIENT
 
 
 def onedrive_status() -> dict[str, Any]:

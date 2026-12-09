@@ -107,6 +107,26 @@ function Write-RestrictedParameterFile([hashtable]$Parameters) {
     return $file
 }
 
+$StateDirectory = Join-Path $env:LOCALAPPDATA "CodeIntelligenceStudio"
+$StateFile = Join-Path $StateDirectory "install-state.dpapi"
+
+function Load-InstallState {
+    if (-not (Test-Path $StateFile)) { return $null }
+    $protected = Get-Content -Path $StateFile -Raw
+    $secure = ConvertTo-SecureString $protected
+    $json = ConvertTo-PlainText $secure
+    return $json | ConvertFrom-Json
+}
+
+function Save-InstallState([hashtable]$State) {
+    New-Item -ItemType Directory -Path $StateDirectory -Force | Out-Null
+    $secure = ConvertTo-SecureString ($State | ConvertTo-Json -Depth 6) -AsPlainText -Force
+    $protected = ConvertFrom-SecureString $secure
+    [IO.File]::WriteAllText($StateFile, $protected, (New-Object Text.UTF8Encoding($false)))
+    & icacls $StateDirectory /inheritance:r /grant:r "$($env:USERDOMAIN)\$($env:USERNAME):(OI)(CI)(F)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to the encrypted installer state." }
+}
+
 function Deploy-CIS(
     [string]$Template, [string]$Image, [string]$OwnerPassword, [string]$SigningSecret,
     [string]$OneDriveClientId, [string]$OneDriveRefreshToken, [string]$Origin, [bool]$PersistentState
@@ -131,6 +151,17 @@ function Deploy-CIS(
 }
 
 try {
+    $installState = Load-InstallState
+    if ($installState) {
+        if ($PSBoundParameters.ContainsKey("ResourceGroup") -and $ResourceGroup -ne $installState.ResourceGroup) { Fail "This installer state belongs to resource group $($installState.ResourceGroup)." }
+        if ($PSBoundParameters.ContainsKey("Location") -and $Location -ne $installState.Location) { Fail "This installer state belongs to Azure region $($installState.Location)." }
+        $ResourceGroup = $installState.ResourceGroup
+        $Location = $installState.Location
+        $AppName = $installState.AppName
+        $EnvironmentName = $installState.EnvironmentName
+        $appSecret = $installState.AppSecret
+    }
+
     Write-Step "Checking Windows prerequisites"
     Ensure-Command "az" "Microsoft.AzureCLI"
     Ensure-Command "gh" "GitHub.cli"
@@ -190,7 +221,93 @@ try {
 
     Write-Step "Connecting the separate OneDrive account"
     $clientId = Read-Host "OneDrive Microsoft Entra app registration Client ID"
-    if ($clientId -notmatch '^[0-9a-fA-F-]{36}$') { Fail "A valid OneDrive app registration Client ID is required." }
+    if ($clientId -notmatch '^[0-9a-fA-F-]{36}
+    $oneDriveTokens = Get-OneDriveBootstrapToken $clientId
+    $graphHeaders = @{ Authorization = "Bearer $($oneDriveTokens.access_token)" }
+    $account = Invoke-RestMethod -Method Get -Uri 'https://graph.microsoft.com/v1.0/me?$select=id,displayName,userPrincipalName,mail' -Headers $graphHeaders -TimeoutSec 60
+    Write-Host "Connected OneDrive identity: $($account.displayName) ($($account.userPrincipalName))" -ForegroundColor Green
+    if ($installState -and $account.id -ne $installState.OneDriveAccountId) { Fail "This installation is linked to a different OneDrive account. Refusing to switch storage identities." }
+    $null = Invoke-RestMethod -Method Get -Uri "https://graph.microsoft.com/v1.0/me/drive/special/approot" -Headers $graphHeaders -TimeoutSec 60
+
+    $ownerPasswordSecure = Read-Host "Set the private Code Intelligence Studio owner password (14+ characters)" -AsSecureString
+    $ownerPassword = ConvertTo-PlainText $ownerPasswordSecure
+    if ($ownerPassword.Length -lt 14) { Fail "Owner password must contain at least 14 characters." }
+    if (-not $appSecret) { $appSecret = New-RandomSecret 48 }
+
+    if (-not $AppName) { $AppName = "cis-" + [guid]::NewGuid().ToString("N").Substring(0, 8) }
+    if (-not $EnvironmentName) { $EnvironmentName = "cis-env-" + [guid]::NewGuid().ToString("N").Substring(0, 8) }
+
+    if (-not $installState) {
+        $existingApps = @(& az resource list --resource-group $ResourceGroup --resource-type "Microsoft.App/containerApps" --output json | ConvertFrom-Json)
+        if ($LASTEXITCODE -eq 0 -and $existingApps.Count -gt 0) { Fail "An existing CIS Container App was found but the encrypted installer state is missing. Refusing to rotate its encryption key." }
+    }
+    Save-InstallState @{
+        AppSecret = $appSecret
+        OneDriveClientId = $clientId
+        OneDriveAccountId = $account.id
+        ResourceGroup = $ResourceGroup
+        Location = $Location
+        AppName = $AppName
+        EnvironmentName = $EnvironmentName
+    }
+
+    Write-Step "Creating the Azure resource group"
+    Invoke-Native "az" @("group", "create", "--name", $ResourceGroup, "--location", $Location, "--output", "none")
+
+    $work = Join-Path $env:TEMP ("cis-install-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $work | Out-Null
+    $template = Join-Path $work "main.bicep"
+    try {
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Repository/$Branch/azure/main.bicep" -OutFile $template -UseBasicParsing
+        Write-Step "Deploying the scale-to-zero Container App with MCP disabled"
+        Deploy-CIS $template $image $ownerPassword $appSecret $clientId $oneDriveTokens.refresh_token "" $false
+
+        $fqdn = (& az resource show --resource-group $ResourceGroup --resource-type "Microsoft.App/containerApps" --name $AppName --query "properties.configuration.ingress.fqdn" --output tsv).Trim()
+        if (-not $fqdn) { Fail "Azure did not return the Container App HTTPS hostname." }
+        $origin = "https://$fqdn"
+
+        Write-Step "Setting the canonical HTTPS origin"
+        Deploy-CIS $template $image $ownerPassword $appSecret $clientId $oneDriveTokens.refresh_token $origin $false
+
+        Write-Step "Verifying OneDrive identity, encrypted OAuth state and persistent memory"
+        $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $loginBody = @{ password = $ownerPassword } | ConvertTo-Json
+        $null = Invoke-RestMethod -Method Post -Uri "$origin/api/login" -WebSession $session -ContentType "application/json" -Body $loginBody -TimeoutSec 180
+        $verification = Invoke-RestMethod -Method Post -Uri "$origin/api/onedrive/verify" -WebSession $session -ContentType "application/json" -Body "{}" -TimeoutSec 180
+        if (-not $verification.verified -or -not $verification.oauth_database -or -not $verification.memory_database) {
+            Fail "OneDrive persistence verification did not pass. MCP will remain disabled."
+        }
+
+        Write-Step "Enabling OAuth only after durable storage verification"
+        Deploy-CIS $template $image $ownerPassword $appSecret $clientId $oneDriveTokens.refresh_token $origin $true
+        $health = Invoke-RestMethod -Method Get -Uri "$origin/api/health" -TimeoutSec 180
+        if (-not $health.mcp_enabled) { Fail "The service deployed but MCP OAuth is not enabled. Do not connect it to ChatGPT yet." }
+
+        Write-Host ""
+        Write-Host "Code Intelligence Studio installation completed." -ForegroundColor Green
+        Write-Host "MCP endpoint: $origin/mcp"
+        Write-Host "Connected OneDrive: $($verification.account.displayName)"
+        Write-Host "Azure subscription: $($subscription.name)"
+        Write-Host "Scale: 0–1 Container Apps Consumption replicas"
+        Write-Host "Billing protection: spendingLimit=On"
+        Write-Host "Next: add the HTTPS MCP endpoint in ChatGPT and complete OAuth authorization."
+    }
+    finally {
+        Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+        $ownerPassword = $null
+        $appSecret = $null
+        $oneDriveTokens = $null
+        $installState = $null
+    }
+}
+catch {
+    Write-Host ""
+    Write-Host "Installation stopped safely: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "No paid fallback or subscription upgrade was attempted."
+    exit 1
+}
+) { Fail "A valid OneDrive app registration Client ID is required." }
+    if ($installState -and $clientId -ne $installState.OneDriveClientId) { Fail "This installation is linked to a different OneDrive app registration. Refusing to switch app-folder identity." }
     $oneDriveTokens = Get-OneDriveBootstrapToken $clientId
     $graphHeaders = @{ Authorization = "Bearer $($oneDriveTokens.access_token)" }
     $account = Invoke-RestMethod -Method Get -Uri 'https://graph.microsoft.com/v1.0/me?$select=id,displayName,userPrincipalName,mail' -Headers $graphHeaders -TimeoutSec 60

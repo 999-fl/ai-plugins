@@ -55,7 +55,7 @@ class PythonCallGraphTests(unittest.TestCase):
 
     def test_tool_is_registered_and_available_over_mcp(self):
         listed = handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-        self.assertEqual(len(listed["result"]["tools"]), 108)
+        self.assertEqual(len(listed["result"]["tools"]), 114)
         self.assertIn(
             "find_python_callers",
             {tool["name"] for tool in listed["result"]["tools"]},

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "code-intelligence-mcp"
-version = "0.7.4"
+version = "0.8.0"
 description = "Adaptive engineering intelligence MCP server with 56 bounded tools"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,8 +12,18 @@ license = {file = "LICENSE"}
 authors = [{name = "Code Intelligence MCP contributors"}]
 dependencies = []
 
+[project.optional-dependencies]
+cloud = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.34,<1",
+  "httpx>=0.27,<1",
+]
+
 [project.scripts]
 code-intelligence-mcp = "code_intelligence_mcp.server:main"
+
+[tool.setuptools.package-data]
+code_intelligence_mcp = ["web/*.html", "web/*.webmanifest", "web/*.js", "web/assets/*"]
 
 [tool.setuptools.packages.find]
 include = ["code_intelligence_mcp*"]

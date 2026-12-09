@@ -1,30 +1,27 @@
 ---
 name: database-index-review
-description: "Map query predicates, joins, ordering, cardinality and write frequency to existing indexes. Avoid recommending indexes from column names alone. Consider migration locking and storage overhead. Request query plans or measured workload evidence before claiming a performance improvement."
+description: "Tune database indexes against real query patterns and write costs."
 ---
 
-# Database index review
+# Database Index Review
 
-## When to use
-Use this specialist workflow when a task materially involves database index review. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Tune database indexes against real query patterns and write costs.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Collect schema, cardinality, null distribution, query frequency, execution plans, sort/filter/join predicates, write volume and existing index definitions.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Find sequential scans, redundant/overlapping indexes, low-selectivity columns, expression mismatches, missing composite order, partial-index opportunities and index-only scan candidates. Consider write amplification, lock duration and storage footprint.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Compare EXPLAIN/ANALYZE before and after on representative data. Test skew, empty/small tables, pagination, concurrent writes and migration duration. Verify query result equivalence and rollback.
+
+## Deliverables
+Deliver query-plan evidence, proposed DDL, expected read/write trade-offs, migration lock risk and post-deploy metrics. Never add indexes solely because a column is frequently mentioned.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

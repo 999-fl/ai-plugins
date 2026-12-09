@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 router = APIRouter()
 SCOPE = "cis:tools"
@@ -30,6 +30,7 @@ ACCESS_TTL = 600
 CODE_TTL = 300
 REFRESH_TTL = 60 * 60 * 24 * 30
 MAX_FORM_BYTES = 16_384
+AUTH_ATTEMPTS: dict[str, list[float]] = {}
 
 
 def _b64(data: bytes) -> str:
@@ -256,7 +257,7 @@ async def register_client(request: Request):
         return _oauth_error("invalid_client_metadata", "Only public clients using token_endpoint_auth_method=none are supported.")
     grants = data.get("grant_types", ["authorization_code", "refresh_token"])
     responses = data.get("response_types", ["code"])
-    if grants != ["authorization_code", "refresh_token"] and set(grants) != {"authorization_code", "refresh_token"}:
+    if not isinstance(grants, list) or set(grants) != {"authorization_code", "refresh_token"}:
         return _oauth_error("invalid_client_metadata", "Only authorization_code and refresh_token grants are supported.")
     if responses != ["code"]:
         return _oauth_error("invalid_client_metadata", "Only the authorization-code response type is supported.")
@@ -327,10 +328,18 @@ async def authorize_submit(request: Request):
     if body.get("approve") != "yes":
         params.update({"error": "access_denied", "error_description": "The service owner denied access."})
         return RedirectResponse(redirect_uri + ("&" if "?" in redirect_uri else "?") + urlencode(params), status_code=302)
+    client_key = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    recent = [stamp for stamp in AUTH_ATTEMPTS.get(client_key, []) if now - stamp < 600]
+    if len(recent) >= 6:
+        return _oauth_error("access_denied", "Too many authentication attempts. Try again later.", 429)
+    recent.append(now)
+    AUTH_ATTEMPTS[client_key] = recent
     password = os.environ.get("APP_PASSWORD", "")
     supplied = body.get("password", "")
     if not password or not hmac.compare_digest(password, supplied):
         return _oauth_error("access_denied", "Owner authentication failed.", 401)
+    AUTH_ATTEMPTS.pop(client_key, None)
     code = secrets.token_urlsafe(40)
     with closing(_connect()) as db:
         db.execute("INSERT INTO oauth_codes VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -374,10 +383,11 @@ async def token(request: Request):
                             headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
     if grant == "refresh_token":
         refresh = form.get("refresh_token", "")
+        resource = form.get("resource", "")
         with closing(_connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM oauth_refresh_tokens WHERE token_hash = ?", (_hash(refresh),)).fetchone()
-            if row is None or row["client_id"] != client_id or int(row["expires_at"]) < int(time.time()):
+            if row is None or row["client_id"] != client_id or row["resource"] != resource or resource != _origin() or int(row["expires_at"]) < int(time.time()):
                 db.rollback()
                 return _oauth_error("invalid_grant", "Refresh token is invalid, expired or already rotated.")
             db.execute("DELETE FROM oauth_refresh_tokens WHERE token_hash = ?", (_hash(refresh),))

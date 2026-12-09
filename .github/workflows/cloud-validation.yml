@@ -5,9 +5,6 @@ on:
     branches:
       - feat/azure-students-zero-cost
   pull_request:
-    branches:
-      - feat/windows-web-companion-v0.8.0
-      - main
   workflow_dispatch:
 
 permissions:

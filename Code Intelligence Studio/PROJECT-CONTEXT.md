@@ -629,3 +629,36 @@ The provider encrypts the rotated OneDrive refresh token, the OAuth SQLite datab
 Cloud memory now uses an encrypted SQLite file in `memory/memory.sqlite3.enc` when OneDrive credentials are configured. OAuth client registrations, pending codes and refresh-token hashes use an encrypted SQLite file in `system/oauth-state.sqlite3.enc`. Both databases are synchronized through a per-file process lock and written back to OneDrive when the connection closes. This is a single-replica design; do not increase replicas without distributed locking and conflict-safe database semantics.
 
 The installer source performs account identity checks, app-folder creation, encrypted file round-trip, encrypted OAuth database reopen, encrypted memory round-trip and only then enables `oauthStatePersistent=true`. GitHub CI uses mocked provider tests and does not prove a live OneDrive account connection. Imported GitHub workspace snapshots are written as bounded ZIPs to `projects/<workspace-id>/` and restored on demand; real Graph and scale-to-zero recovery remain unverified.
+
+## 14. Repository implementation update — 2026-12-09 20:20 UTC
+
+This section supersedes older status snapshots above where version numbers, inventory totals or implementation state differ. The canonical source branch is `feat/azure-students-zero-cost`; verify its current head before further work.
+
+### Verified repository inventory
+- 114 registered remote MCP tools, assembled from the Python tool packs and checked by tests.
+- 106 specialist skills, verified as 106 `skills/*/SKILL.md` files in the repository tree. Skills are discoverable through MCP resources and prompts.
+- Package/plugin version is being aligned to 0.9.0 across source, metadata and installer artifacts.
+
+### Implemented source components
+- `code_intelligence_mcp/oauth.py`: OAuth 2.1 authorization-code + PKCE S256, DCR public-client registration, ChatGPT CIMD metadata validation, protected-resource and authorization-server metadata, resource-bound short-lived signed access tokens, refresh-token rotation/replay rejection, revocation and per-tool OAuth metadata. Cloud MCP tool calls fail closed until durable OAuth state is explicitly confirmed.
+- `code_intelligence_mcp/onedrive.py`: Microsoft Graph OneDrive app-folder provider, delegated device-code bootstrap, encrypted refresh-token rollover, safe path validation, bounded file operations, conditional writes and encrypted SQLite snapshot persistence.
+- `code_intelligence_mcp/memory.py`: local SQLite memory plus cloud mode that opens an encrypted SQLite snapshot in the OneDrive app folder; database changes are synchronized when the connection closes.
+- `code_intelligence_mcp/cloud.py`: FastAPI/PWA, GitHub repository import, bounded workspace snapshots encrypted and persisted to OneDrive, restore-on-demand, tool/skill APIs and OAuth-protected remote MCP endpoint.
+- `Install-CIS.ps1`: Windows one-run setup flow for prerequisites, GitHub and Azure authentication, Azure for Students spending-limit verification, exact-commit image publication, separate OneDrive account consent, Container Apps deployment, encrypted storage verification, OAuth enablement and plugin ZIP generation.
+- `azure/main.bicep`: Azure Container Apps Consumption deployment, HTTPS ingress, 0–1 replicas, no paid add-ons or persistent disk. Durable state is intended to live in OneDrive.
+- `.github/workflows/cloud-validation.yml`: PowerShell parser check, Python compile, PWA syntax/manifest validation, unit/security tests, Docker build and Bicep validation.
+- `.github/workflows/publish-cis-container.yml`: immutable commit-tagged and rolling GHCR image publishing. Its push trigger was widened to every push on the deployment branch so the installer can require an image for the exact source commit.
+
+### CI fixes and evidence
+- The previous failing CI run exposed two stale assertions: the cloud test expected MCP discovery itself to be disabled rather than only protected tool invocation, and a package test expected version 0.8.0 while the source reports 0.9.0. Both tests were updated to match the implemented contract.
+- The 2026-12-09 run for commit `ed93bcbff01e6f9236ca0b1ed55d4d34aaed1411` completed successfully. This run includes the updated 84-test suite, Docker build and Bicep validation.
+- Later commits updated the container publication trigger and made the installer wait for successful CI on the exact source commit before deployment. The latest commit and its validation/container publication runs must be checked before release.
+
+### Remaining release gates
+- No Azure resources have been deployed by this work; no live cloud endpoint exists yet.
+- No real Microsoft Entra app registration or OneDrive account has been connected. Installer requires an app registration client ID and user consent for delegated `Files.ReadWrite.AppFolder` and `User.Read` scopes.
+- No live Graph round-trip, Container Apps cold-start, scale-to-zero restore or ChatGPT connector OAuth handshake has been executed against the user's accounts.
+- The public GHCR package publication and exact-commit CI gates must succeed before installer deployment.
+- Keep Azure for Students spendingLimit=On and do not upgrade to Pay-As-You-Go. Student credits can be consumed; suspension at credit exhaustion is preferable to any paid fallback.
+- The current PR #3 is draft and currently targets `feat/code-intelligence-cloud-installer`, not `main`. Do not silently retarget it; inspect branch ancestry and intended merge path before changing the base.
+- Never represent source-level OAuth/OneDrive support or CI success as proof of a live ChatGPT connection or live deployment.

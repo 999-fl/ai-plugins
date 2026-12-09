@@ -77,7 +77,7 @@ function Get-OneDriveBootstrapToken([string]$ClientId) {
         catch {
             $response = $_.Exception.Response
             if ($null -eq $response) { throw }
-            $reader = New-Object IO.StreamReader($response.GetResponseStream())
+            $reader = New-Object -TypeName IO.StreamReader -ArgumentList $response.GetResponseStream()
             try { $errorBody = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
             switch ($errorBody.error) {
                 "authorization_pending" { continue }
@@ -98,7 +98,7 @@ function Write-RestrictedParameterFile([hashtable]$Parameters) {
         contentVersion = "1.0.0.0"
         parameters = $Parameters
     }
-    [IO.File]::WriteAllText($file, ($document | ConvertTo-Json -Depth 12), (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($file, ($document | ConvertTo-Json -Depth 12), ([Text.UTF8Encoding]::new($false)))
     & icacls $file /inheritance:r /grant:r "$($env:USERDOMAIN)\$($env:USERNAME):(R,W)" | Out-Null
     if ($LASTEXITCODE -ne 0) {
         Remove-Item $file -Force -ErrorAction SilentlyContinue

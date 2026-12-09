@@ -479,9 +479,9 @@ These must be checked and resolved before declaring the project ready:
 | GitHub repository import | Implemented in source | Repository listing/import and bounded ZIP extraction |
 | Azure hosting template | Present, not deployed | Consumption Container Apps Bicep and Docker image design |
 | Azure billing guardrails | Documented/design | Must verify actual student subscription limit before deployment |
-| ChatGPT OAuth | Not implemented | Requirements documented; current endpoint is static bearer auth |
-| OneDrive OAuth/Graph | Not implemented | Storage folder/layout and delegated-permission design documented |
-| Durable OneDrive memory | Not implemented | Current memory remains unencrypted SQLite |
+| ChatGPT OAuth | Implemented in source; not deployment-ready | DCR + authorization-code/PKCE + resource-bound tokens; endpoint fails closed until durable OAuth state is verified |
+| OneDrive OAuth/Graph | Not implemented | Storage folder/layout and delegated-permission design documented; needed for durable OAuth state and memory |
+| Durable OneDrive memory | Not implemented | Current memory remains unencrypted SQLite; cloud OAuth DB also needs a durable provider |
 | Storage provider abstraction | Not implemented | Local filesystem/database are still used |
 | One-run cloud installer | Not implemented on reviewed branch | Requirements documented; no current Install-CIS.ps1 entry point |
 | Live cloud deployment | Not done | No Azure resources had been created at PR #3 review |

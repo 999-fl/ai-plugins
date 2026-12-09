@@ -1,30 +1,27 @@
 ---
 name: resilience-chaos-testing
-description: "Choose bounded, reversible failure experiments with explicit blast radius. Test dependency outage, latency, process restart and resource saturation in isolated environments. Define expected degraded behavior and abort conditions. Never inject failures into production without approval."
+description: "Test whether systems maintain bounded failure behavior when dependencies, processes or networks fail."
 ---
 
-# Resilience and chaos testing
+# Resilience Chaos Testing
 
-## When to use
-Use this specialist workflow when a task materially involves resilience and chaos testing. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Test whether systems maintain bounded failure behavior when dependencies, processes or networks fail.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Map critical paths, dependency graph, retry/backoff, queues, state stores, health checks, failover and recovery objectives. Identify blast radius before injecting faults.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Choose controlled faults such as latency, connection reset, 5xx, process kill, disk pressure, token expiry and partial writes. Define abort thresholds, steady-state baseline and recovery signals.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Run in isolated/non-production environments with explicit limits. Verify graceful degradation, bounded retries, queue recovery, data integrity, idempotency and no retry amplification. Stop if safety thresholds are crossed.
+
+## Deliverables
+Deliver experiment hypothesis, fault scope, timeline, measured impact, recovery evidence and follow-up. Do not run destructive chaos against production without explicit authorization.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

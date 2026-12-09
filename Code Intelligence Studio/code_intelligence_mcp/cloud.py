@@ -204,9 +204,11 @@ def _persist_workspace(workspace_id: str, folder: Path, metadata: dict[str, Any]
     archive_bytes = archive_buffer.getvalue()
     if len(archive_bytes) > MAX_ARCHIVE_BYTES:
         raise HTTPException(status_code=413, detail="Compressed workspace exceeds the 50 MB OneDrive import limit.")
-    store.write_file(f"projects/{workspace_id}/workspace.zip", archive_bytes)
-    store.write_file(f"projects/{workspace_id}/metadata.json",
-                     json.dumps(metadata, separators=(",", ":")).encode("utf-8"))
+    store.write_file(f"projects/{workspace_id}/workspace.zip.enc",
+                     store.encrypt_blob(archive_bytes, "workspace-snapshot-v1"))
+    metadata_bytes = json.dumps(metadata, separators=(",", ":")).encode("utf-8")
+    store.write_file(f"projects/{workspace_id}/metadata.json.enc",
+                     store.encrypt_blob(metadata_bytes, "workspace-metadata-v1"))
 
 
 def _restore_workspace(workspace_id: str, base: Path) -> Path:
@@ -214,8 +216,10 @@ def _restore_workspace(workspace_id: str, base: Path) -> Path:
         raise HTTPException(status_code=404, detail="Workspace not found.")
     store = onedrive_store._client()
     try:
-        metadata = json.loads(store.read_file(f"projects/{workspace_id}/metadata.json").decode("utf-8"))
-        archive = store.read_file(f"projects/{workspace_id}/workspace.zip")
+        metadata_encrypted = store.read_file(f"projects/{workspace_id}/metadata.json.enc")
+        archive_encrypted = store.read_file(f"projects/{workspace_id}/workspace.zip.enc")
+        metadata = json.loads(store.decrypt_blob(metadata_encrypted, "workspace-metadata-v1").decode("utf-8"))
+        archive = store.decrypt_blob(archive_encrypted, "workspace-snapshot-v1")
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=404, detail="Workspace snapshot is unavailable or invalid.") from exc
     if not isinstance(metadata, dict) or metadata.get("workspace_id") != workspace_id:
@@ -286,7 +290,8 @@ def list_workspaces() -> list[dict[str, Any]]:
             if not entry.get("is_folder") or not re.fullmatch(r"[0-9a-f]{32}", workspace_id) or workspace_id in by_id:
                 continue
             try:
-                item = json.loads(onedrive_store._client().read_file(f"projects/{workspace_id}/metadata.json").decode("utf-8"))
+                encrypted = onedrive_store._client().read_file(f"projects/{workspace_id}/metadata.json.enc")
+                item = json.loads(onedrive_store._client().decrypt_blob(encrypted, "workspace-metadata-v1").decode("utf-8"))
                 if isinstance(item, dict) and item.get("workspace_id") == workspace_id:
                     by_id[workspace_id] = item
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError):

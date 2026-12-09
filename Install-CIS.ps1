@@ -1,0 +1,261 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+  Installs Code Intelligence Studio into an Azure for Students subscription.
+.DESCRIPTION
+  One-run Windows setup: GitHub Container Registry image, Azure Container Apps
+  Consumption compute, and a separate OneDrive account for encrypted durable state.
+  The installer refuses subscriptions without an explicitly enabled spending limit.
+  It never upgrades billing or selects a paid fallback.
+#>
+[CmdletBinding()]
+param(
+    [string]$Repository = "999-fl/ai-plugins",
+    [string]$Branch = "feat/azure-students-zero-cost",
+    [string]$ResourceGroup = "rg-code-intelligence-studio",
+    [string]$Location = "uksouth",
+    [string]$AppName = "",
+    [string]$EnvironmentName = ""
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+function Write-Step([string]$Message) { Write-Host ""; Write-Host "==> $Message" -ForegroundColor Cyan }
+function Fail([string]$Message) { throw $Message }
+
+function Invoke-Native([string]$File, [string[]]$Arguments) {
+    & $File @Arguments
+    if ($LASTEXITCODE -ne 0) { Fail "$File failed with exit code $LASTEXITCODE." }
+}
+
+function Ensure-Command([string]$Name, [string]$WingetId) {
+    if (Get-Command $Name -ErrorAction SilentlyContinue) { return }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Fail "Windows Package Manager (winget) is required to install $Name. Install App Installer from Microsoft Store, then rerun."
+    }
+    Write-Step "Installing $Name from the official Windows Package Manager source"
+    Invoke-Native "winget" @("install", "--id", $WingetId, "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements")
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+    $known = @("$env:ProgramFiles\Microsoft SDKs\Azure\CLI2\wbin", "$env:LOCALAPPDATA\Programs\GitHub CLI", "$env:ProgramFiles\GitHub CLI")
+    foreach ($item in $known) { if (Test-Path $item) { $env:Path += ";$item" } }
+    if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) { Fail "$Name installed but is not available in PATH. Open a new PowerShell window and rerun." }
+}
+
+function ConvertTo-PlainText([Security.SecureString]$Value) {
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Value)
+    try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+}
+
+function New-RandomSecret([int]$Bytes = 48) {
+    $buffer = New-Object byte[] $Bytes
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($buffer) } finally { $rng.Dispose() }
+    [Convert]::ToBase64String($buffer).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+}
+
+function Get-OneDriveBootstrapToken([string]$ClientId) {
+    $scope = "offline_access Files.ReadWrite.AppFolder User.Read"
+    $device = Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/common/oauth2/v2.0/devicecode" -ContentType "application/x-www-form-urlencoded" -Body @{ client_id = $ClientId; scope = $scope } -TimeoutSec 60
+    Write-Step "Sign in to the separate OneDrive account"
+    Write-Host $device.message -ForegroundColor Yellow
+    try { Start-Process $device.verification_uri } catch { Write-Host "Open $($device.verification_uri) in a browser." }
+    $deadline = (Get-Date).AddSeconds([int]$device.expires_in)
+    $interval = [Math]::Max(5, [int]$device.interval)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds $interval
+        try {
+            $token = Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/common/oauth2/v2.0/token" -ContentType "application/x-www-form-urlencoded" -Body @{
+                grant_type = "urn:ietf:params:oauth:grant-type:device_code"
+                client_id = $ClientId
+                device_code = $device.device_code
+            } -TimeoutSec 60
+            if (-not $token.refresh_token) { Fail "Microsoft did not issue offline_access. Check the app registration and delegated permissions." }
+            return $token
+        }
+        catch {
+            $response = $_.Exception.Response
+            if ($null -eq $response) { throw }
+            $reader = New-Object IO.StreamReader($response.GetResponseStream())
+            try { $errorBody = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            switch ($errorBody.error) {
+                "authorization_pending" { continue }
+                "slow_down" { $interval += 5; continue }
+                "authorization_declined" { Fail "OneDrive sign-in was declined." }
+                "expired_token" { Fail "The OneDrive device code expired. Rerun the installer." }
+                default { Fail "OneDrive sign-in failed: $($errorBody.error_description)" }
+            }
+        }
+    }
+    Fail "OneDrive sign-in timed out. Rerun the installer."
+}
+
+function Write-RestrictedParameterFile([hashtable]$Parameters) {
+    $file = Join-Path $env:TEMP ("cis-deploy-" + [guid]::NewGuid().ToString("N") + ".json")
+    $document = @{
+        '$schema' = "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#"
+        contentVersion = "1.0.0.0"
+        parameters = $Parameters
+    }
+    [IO.File]::WriteAllText($file, ($document | ConvertTo-Json -Depth 12), (New-Object Text.UTF8Encoding($false)))
+    & icacls $file /inheritance:r /grant:r "$($env:USERDOMAIN)\$($env:USERNAME):(R,W)" | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Remove-Item $file -Force -ErrorAction SilentlyContinue
+        Fail "Could not restrict access to the temporary deployment parameter file."
+    }
+    return $file
+}
+
+function Deploy-CIS(
+    [string]$Template, [string]$Image, [string]$OwnerPassword, [string]$SigningSecret,
+    [string]$OneDriveClientId, [string]$OneDriveRefreshToken, [string]$Origin, [bool]$PersistentState
+) {
+    $parameters = @{
+        location = @{ value = $Location }
+        containerImage = @{ value = $Image }
+        appPassword = @{ value = $OwnerPassword }
+        appSecret = @{ value = $SigningSecret }
+        onedriveClientId = @{ value = $OneDriveClientId }
+        onedriveBootstrapRefreshToken = @{ value = $OneDriveRefreshToken }
+        publicOrigin = @{ value = $Origin }
+        oauthStatePersistent = @{ value = $PersistentState }
+        environmentName = @{ value = $EnvironmentName }
+        appName = @{ value = $AppName }
+    }
+    $parameterFile = Write-RestrictedParameterFile $parameters
+    try {
+        Invoke-Native "az" @("deployment", "group", "create", "--name", ("cis-" + [guid]::NewGuid().ToString("N").Substring(0, 8)), "--resource-group", $ResourceGroup, "--template-file", $Template, "--parameters", ("@" + $parameterFile), "--output", "none")
+    }
+    finally { Remove-Item $parameterFile -Force -ErrorAction SilentlyContinue }
+}
+
+try {
+    Write-Step "Checking Windows prerequisites"
+    Ensure-Command "az" "Microsoft.AzureCLI"
+    Ensure-Command "gh" "GitHub.cli"
+
+    Write-Step "Authenticating to GitHub"
+    & gh auth status 2>$null
+    if ($LASTEXITCODE -ne 0) { Invoke-Native "gh" @("auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web") }
+    Invoke-Native "gh" @("auth", "refresh", "--hostname", "github.com", "--scopes", "read:packages,write:packages,repo,workflow")
+    Invoke-Native "gh" @("repo", "view", $Repository, "--json", "nameWithOwner", "--jq", ".nameWithOwner")
+
+    Write-Step "Authenticating to the Azure subscription owner account"
+    $accounts = @()
+    try { $accounts = @(& az account list --all --output json | ConvertFrom-Json) } catch { $accounts = @() }
+    if ($accounts.Count -eq 0) {
+        Invoke-Native "az" @("login", "--use-device-code")
+        $accounts = @(& az account list --all --output json | ConvertFrom-Json)
+    }
+    $students = @($accounts | Where-Object { $_.state -eq "Enabled" -and $_.name -match "Azure for Students" })
+    if ($students.Count -eq 0) { Fail "No enabled Azure for Students subscription was found. No resources were created." }
+    if ($students.Count -eq 1) { $subscription = $students[0] }
+    else {
+        for ($i = 0; $i -lt $students.Count; $i++) { Write-Host "[$i] $($students[$i].name)  $($students[$i].id)" }
+        $choice = Read-Host "Select the Azure for Students subscription number"
+        if ($choice -notmatch '^\d+$' -or [int]$choice -ge $students.Count) { Fail "Invalid subscription selection." }
+        $subscription = $students[[int]$choice]
+    }
+    Invoke-Native "az" @("account", "set", "--subscription", $subscription.id)
+    $subscriptionDetails = (& az rest --method get --url "https://management.azure.com/subscriptions/$($subscription.id)?api-version=2022-12-01" --output json | ConvertFrom-Json)
+    if ($subscriptionDetails.state -ne "Enabled") { Fail "The selected subscription is not enabled." }
+    if ($subscriptionDetails.subscriptionPolicies.spendingLimit -ne "On") {
+        Fail "Azure did not confirm spendingLimit=On. To preserve the £0.00 limit, deployment has been stopped."
+    }
+    Write-Host "Verified Azure for Students spending limit: On" -ForegroundColor Green
+
+    Write-Step "Waiting for the exact GitHub container image"
+    $encodedBranch = [uri]::EscapeDataString($Branch)
+    $commit = (& gh api "repos/$Repository/commits/$encodedBranch" --jq ".sha").Trim()
+    $image = "ghcr.io/999-fl/code-intelligence-studio:$commit"
+    $runId = $null
+    for ($attempt = 0; $attempt -lt 90; $attempt++) {
+        $runs = @(& gh run list --repo $Repository --workflow "publish-cis-container.yml" --branch $Branch --limit 10 --json databaseId,status,conclusion,headSha | ConvertFrom-Json)
+        $match = $runs | Where-Object { $_.headSha -eq $commit } | Select-Object -First 1
+        if ($match) {
+            $runId = $match.databaseId
+            if ($match.status -eq "completed") {
+                if ($match.conclusion -ne "success") { Fail "Container publication workflow failed. See GitHub Actions run $runId." }
+                break
+            }
+        }
+        Start-Sleep -Seconds 10
+    }
+    if (-not $runId) { Fail "No container publication run was found for commit $commit." }
+    $run = (& gh run view $runId --repo $Repository --json status,conclusion,headSha | ConvertFrom-Json)
+    if ($run.status -ne "completed" -or $run.conclusion -ne "success" -or $run.headSha -ne $commit) { Fail "The exact container image build did not complete successfully." }
+    Invoke-Native "gh" @("api", "--method", "PUT", "/user/packages/container/code-intelligence-studio/visibility", "-f", "visibility=public")
+    Write-Host "Container image published and set public: $image" -ForegroundColor Green
+
+    Write-Step "Connecting the separate OneDrive account"
+    $clientId = Read-Host "OneDrive Microsoft Entra app registration Client ID"
+    if ($clientId -notmatch '^[0-9a-fA-F-]{36}$') { Fail "A valid OneDrive app registration Client ID is required." }
+    $oneDriveTokens = Get-OneDriveBootstrapToken $clientId
+    $graphHeaders = @{ Authorization = "Bearer $($oneDriveTokens.access_token)" }
+    $account = Invoke-RestMethod -Method Get -Uri 'https://graph.microsoft.com/v1.0/me?$select=id,displayName,userPrincipalName,mail' -Headers $graphHeaders -TimeoutSec 60
+    Write-Host "Connected OneDrive identity: $($account.displayName) ($($account.userPrincipalName))" -ForegroundColor Green
+    $null = Invoke-RestMethod -Method Get -Uri "https://graph.microsoft.com/v1.0/me/drive/special/approot" -Headers $graphHeaders -TimeoutSec 60
+
+    $ownerPasswordSecure = Read-Host "Set the private Code Intelligence Studio owner password (14+ characters)" -AsSecureString
+    $ownerPassword = ConvertTo-PlainText $ownerPasswordSecure
+    if ($ownerPassword.Length -lt 14) { Fail "Owner password must contain at least 14 characters." }
+    $appSecret = New-RandomSecret 48
+
+    if (-not $AppName) { $AppName = "cis-" + (New-RandomSecret 5).ToLower().Replace("_", "").Replace("-", "").Substring(0, 8) }
+    if (-not $EnvironmentName) { $EnvironmentName = "cis-env-" + (New-RandomSecret 5).ToLower().Replace("_", "").Replace("-", "").Substring(0, 8) }
+
+    Write-Step "Creating the Azure resource group"
+    Invoke-Native "az" @("group", "create", "--name", $ResourceGroup, "--location", $Location, "--output", "none")
+
+    $work = Join-Path $env:TEMP ("cis-install-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $work | Out-Null
+    $template = Join-Path $work "main.bicep"
+    try {
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Repository/$Branch/azure/main.bicep" -OutFile $template -UseBasicParsing
+        Write-Step "Deploying the scale-to-zero Container App with MCP disabled"
+        Deploy-CIS $template $image $ownerPassword $appSecret $clientId $oneDriveTokens.refresh_token "" $false
+
+        $fqdn = (& az resource show --resource-group $ResourceGroup --resource-type "Microsoft.App/containerApps" --name $AppName --query "properties.configuration.ingress.fqdn" --output tsv).Trim()
+        if (-not $fqdn) { Fail "Azure did not return the Container App HTTPS hostname." }
+        $origin = "https://$fqdn"
+
+        Write-Step "Setting the canonical HTTPS origin"
+        Deploy-CIS $template $image $ownerPassword $appSecret $clientId $oneDriveTokens.refresh_token $origin $false
+
+        Write-Step "Verifying OneDrive identity, encrypted OAuth state and persistent memory"
+        $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $loginBody = @{ password = $ownerPassword } | ConvertTo-Json
+        $null = Invoke-RestMethod -Method Post -Uri "$origin/api/login" -WebSession $session -ContentType "application/json" -Body $loginBody -TimeoutSec 180
+        $verification = Invoke-RestMethod -Method Post -Uri "$origin/api/onedrive/verify" -WebSession $session -ContentType "application/json" -Body "{}" -TimeoutSec 180
+        if (-not $verification.verified -or -not $verification.oauth_database -or -not $verification.memory_database) {
+            Fail "OneDrive persistence verification did not pass. MCP will remain disabled."
+        }
+
+        Write-Step "Enabling OAuth only after durable storage verification"
+        Deploy-CIS $template $image $ownerPassword $appSecret $clientId $oneDriveTokens.refresh_token $origin $true
+        $health = Invoke-RestMethod -Method Get -Uri "$origin/api/health" -TimeoutSec 180
+        if (-not $health.mcp_enabled) { Fail "The service deployed but MCP OAuth is not enabled. Do not connect it to ChatGPT yet." }
+
+        Write-Host ""
+        Write-Host "Code Intelligence Studio installation completed." -ForegroundColor Green
+        Write-Host "MCP endpoint: $origin/mcp"
+        Write-Host "Connected OneDrive: $($verification.account.displayName)"
+        Write-Host "Azure subscription: $($subscription.name)"
+        Write-Host "Scale: 0–1 Container Apps Consumption replicas"
+        Write-Host "Billing protection: spendingLimit=On"
+        Write-Host "Next: add the HTTPS MCP endpoint in ChatGPT and complete OAuth authorization."
+    }
+    finally {
+        Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+        $ownerPassword = $null
+        $appSecret = $null
+        $oneDriveTokens = $null
+    }
+}
+catch {
+    Write-Host ""
+    Write-Host "Installation stopped safely: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "No paid fallback or subscription upgrade was attempted."
+    exit 1
+}

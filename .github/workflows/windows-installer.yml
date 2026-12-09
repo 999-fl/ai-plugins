@@ -41,11 +41,20 @@ jobs:
       - name: Parse embedded tray controller
         shell: pwsh
         run: |
-          $installer = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Install-Code-Intelligence-Studio.ps1') -Raw
-          $match = [regex]::Match($installer, "(?s)`$traySource\s*=\s*@'\r?\n(?<body>.*?)\r?\n'@")
-          if (-not $match.Success) { throw 'Could not locate the embedded tray controller here-string.' }
+          $installerPath = Join-Path $env:GITHUB_WORKSPACE 'Install-Code-Intelligence-Studio.ps1'
+          $lines = [System.IO.File]::ReadAllLines($installerPath)
+          $startMarker = '$traySource = @' + [char]39
+          $endMarker = [char]39 + '@'
+          $start = -1
+          $end = -1
+          for ($i = 0; $i -lt $lines.Length; $i++) {
+            if ($start -lt 0 -and $lines[$i].Trim() -ceq $startMarker) { $start = $i; continue }
+            if ($start -ge 0 -and $lines[$i].Trim() -ceq $endMarker) { $end = $i; break }
+          }
+          if ($start -lt 0 -or $end -le $start) { throw 'Could not locate the embedded tray controller here-string.' }
+          $body = $lines[($start + 1)..($end - 1)] -join [Environment]::NewLine
           $trayPath = Join-Path $env:RUNNER_TEMP 'CodeIntelligence-Tray.validation.ps1'
-          Set-Content -LiteralPath $trayPath -Value $match.Groups['body'].Value -Encoding UTF8
+          Set-Content -LiteralPath $trayPath -Value $body -Encoding UTF8
           $tokens = $null
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile($trayPath, [ref]$tokens, [ref]$errors) | Out-Null
@@ -59,36 +68,8 @@ jobs:
         shell: pwsh
         run: |
           $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/openai/tunnel-client/releases/latest' -Headers @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'CodeIntelligenceStudio-CI' }
-          $asset = $release.assets | Where-Object { $_.name -match '^tunnel-client-v[^/]+-windows-amd64\.zip
-        shell: pwsh
-        run: |
-          Set-Location (Join-Path $env:GITHUB_WORKSPACE 'Code Intelligence Studio')
-          $env:PYTHONPATH = (Get-Location).Path
-          python -m unittest discover -s tests -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Publish single-file installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: Code-Intelligence-Studio-Windows-Installer
-          path: Install-Code-Intelligence-Studio.ps1
-          if-no-files-found: error
- } | Select-Object -First 1
-          if (-not $asset -or $asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})
-        shell: pwsh
-        run: |
-          Set-Location (Join-Path $env:GITHUB_WORKSPACE 'Code Intelligence Studio')
-          $env:PYTHONPATH = (Get-Location).Path
-          python -m unittest discover -s tests -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Publish single-file installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: Code-Intelligence-Studio-Windows-Installer
-          path: Install-Code-Intelligence-Studio.ps1
-          if-no-files-found: error
-) { throw 'Official tunnel-client Windows asset or SHA-256 digest was not published.' }
+          $asset = $release.assets | Where-Object { $_.name -match '^tunnel-client-v.*-windows-amd64[.]zip$' } | Select-Object -First 1
+          if (-not $asset -or $asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'Official tunnel-client Windows asset or SHA-256 digest was not published.' }
           $expected = $Matches[1].ToLowerInvariant()
           $zip = Join-Path $env:RUNNER_TEMP 'tunnel-client-ci.zip'
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -TimeoutSec 180
@@ -101,6 +82,7 @@ jobs:
 
           $python = (& python -c 'import sys; print(sys.executable)').Trim().Replace('\', '/')
           if (-not $python -or -not (Test-Path -LiteralPath $python.Replace('/', '\'))) { throw 'Python executable could not be resolved for the MCP command smoke test.' }
+          $command = '"' + $python + '" -m code_intelligence_mcp'
           $logFile = (Join-Path $env:RUNNER_TEMP 'tunnel-client-ci.ndjson').Replace('\', '/')
           $configFile = Join-Path $env:RUNNER_TEMP 'tunnel-client-ci.yaml'
           $config = @(
@@ -117,7 +99,7 @@ jobs:
             'mcp:'
             '  commands:'
             '    - channel: main'
-            "      command: '""$python"" -m code_intelligence_mcp'"
+            "      command: '$command'"
           ) -join [Environment]::NewLine
           Set-Content -LiteralPath $configFile -Value $config -Encoding UTF8
 

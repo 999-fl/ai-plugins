@@ -37,6 +37,7 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__
 from . import server as local_server
 from . import skills as skill_registry
+from . import oauth as oauth_server
 
 APP_NAME = "Code Intelligence Studio"
 SESSION_COOKIE = "cis_session"
@@ -77,16 +78,12 @@ def _workspace_dir() -> Path:
     return path
 
 
-def _config() -> tuple[str, str, str]:
-    return (
-        os.environ.get("APP_PASSWORD", ""),
-        os.environ.get("APP_SECRET", ""),
-        os.environ.get("MCP_ACCESS_TOKEN", ""),
-    )
+def _config() -> tuple[str, str]:
+    return os.environ.get("APP_PASSWORD", ""), os.environ.get("APP_SECRET", "")
 
 
 def _require_ui_config() -> tuple[str, str]:
-    password, secret, _ = _config()
+    password, secret = _config()
     if len(password) < 14 or len(secret) < 32:
         raise HTTPException(
             status_code=503,
@@ -152,14 +149,19 @@ def _require_ui_session(request: FastAPIRequest) -> None:
         raise HTTPException(status_code=401, detail="Sign-in required.")
 
 
-def _require_mcp_bearer(request: FastAPIRequest) -> None:
-    _, _, expected = _config()
-    if len(expected) < 32:
-        raise HTTPException(status_code=503, detail="MCP access is not configured.")
+def _require_mcp_oauth(request: FastAPIRequest) -> None:
+    if not oauth_server.is_ready():
+        raise HTTPException(status_code=503, detail="OAuth is not enabled: durable OAuth state storage has not been verified.")
     supplied = request.headers.get("authorization", "")
     scheme, _, token = supplied.partition(" ")
-    if scheme.lower() != "bearer" or not hmac.compare_digest(token, expected):
-        raise HTTPException(status_code=401, detail="Valid bearer authentication is required.")
+    metadata = os.environ.get("PUBLIC_ORIGIN", "").rstrip("/") + "/.well-known/oauth-protected-resource"
+    challenge = f'Bearer resource_metadata="{metadata}", scope="cis:tools"'
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(status_code=401, detail="OAuth access token is required.", headers={"WWW-Authenticate": challenge})
+    try:
+        oauth_server.verify_access_token(token)
+    except HTTPException:
+        raise HTTPException(status_code=401, detail="OAuth access token is invalid or expired.", headers={"WWW-Authenticate": challenge})
 
 
 def _check_same_origin(request: FastAPIRequest) -> None:
@@ -447,6 +449,7 @@ def _remote_tool_definitions() -> list[dict[str, Any]]:
             if "workspace_id" not in required:
                 required.append("workspace_id")
             schema["required"] = required
+        item["_meta"] = {"securitySchemes": [{"type": "oauth2", "scopes": ["cis:tools"]}]}
         results.append(item)
     return sorted(results, key=lambda tool: tool.get("name", ""))
 
@@ -544,6 +547,7 @@ def _mcp_handle(message: dict[str, Any]) -> dict[str, Any] | None:
 
 
 app = FastAPI(title=APP_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(oauth_server.router)
 
 
 @app.middleware("http")
@@ -570,12 +574,13 @@ async def security_headers(request: FastAPIRequest, call_next):
 
 @app.get("/api/health")
 async def health():
-    password, secret, mcp_token = _config()
+    password, secret = _config()
     return {
         "status": "ok",
         "version": __version__,
         "configured": len(password) >= 14 and len(secret) >= 32,
-        "mcp_enabled": len(mcp_token) >= 32,
+        "mcp_enabled": oauth_server.is_ready(),
+        "oauth": {"ready": oauth_server.is_ready(), "persistent_state_confirmed": oauth_server.is_ready()},
     }
 
 
@@ -686,7 +691,7 @@ async def tool_call(request: FastAPIRequest):
 
 @app.post("/mcp")
 async def mcp_endpoint(request: FastAPIRequest):
-    _require_mcp_bearer(request)
+    _require_mcp_oauth(request)
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "application/json":
         raise HTTPException(status_code=415, detail="MCP requests must use application/json.")

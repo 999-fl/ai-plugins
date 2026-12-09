@@ -225,7 +225,6 @@ def _restore_workspace(workspace_id: str, base: Path) -> Path:
     if stage.is_symlink() or final.is_symlink():
         raise HTTPException(status_code=404, detail="Workspace path is not valid.")
     shutil.rmtree(stage, ignore_errors=True)
-    stage.mkdir(mode=0o700)
     try:
         safe_extract_zip(archive, stage)
         repo = stage / "repo"

@@ -50,7 +50,7 @@ The installer deploys the app with MCP disabled, sets its canonical HTTPS origin
 
 The OneDrive bootstrap refresh token is stored as an Azure Container Apps secret. The current rotated token is encrypted with AES-GCM and stored in the OneDrive app folder. The OAuth database and memory database are also AES-GCM encrypted before OneDrive persistence. The encryption key is derived from `APP_SECRET`, which must remain stable. The installer keeps that secret in a DPAPI-protected local state file under the same Windows user profile so reruns do not invalidate stored data.
 
-If the bootstrap token is revoked or remains unused beyond Microsoft's refresh-token lifetime, the owner must rerun the installer and sign in again. If the DPAPI state file is lost, do not generate a replacement secret over an existing OneDrive data set; recover the original installer state first.
+Microsoft documents a default 90-day lifetime for non-SPA refresh tokens; they can also be revoked earlier. The bootstrap refresh token stored in the Azure secret is not automatically updated by the running service, so rerun the installer periodically (at least before its 90-day lifetime elapses) or when Microsoft requires reauthentication. See [Microsoft's refresh-token documentation](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens). If the DPAPI state file is lost, do not generate a replacement secret over an existing OneDrive data set; recover the original installer state first.
 
 ## Deployment parameters
 

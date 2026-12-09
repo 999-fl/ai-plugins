@@ -108,7 +108,7 @@ class OAuthServerTests(unittest.TestCase):
             self.assertTrue(all(tool["_meta"]["securitySchemes"][0]["type"] == "oauth2" for tool in tools))
 
     def test_mcp_requires_oauth_and_advertises_resource_challenge(self):
-        with patch.dict("os.environ", self.env, clear=False):
+        with patch.dict("os.environ", self.env, clear=False), patch.object(cloud.oauth_server, "is_ready", return_value=True):
             response = self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
                                         headers={"Accept": "application/json, text/event-stream"})
             self.assertEqual(response.status_code, 401)

@@ -113,36 +113,29 @@ class CloudWorkspaceTests(unittest.TestCase):
 
 
 class CloudHttpTests(unittest.TestCase):
-    def test_http_login_and_mcp_bearer_authentication(self):
-        secret = "a" * 48
-        token = "b" * 48
+    def test_http_login_and_mcp_requires_durable_oauth_state(self):
         env = {
             "APP_PASSWORD": "correct horse battery staple 123",
-            "APP_SECRET": secret,
-            "MCP_ACCESS_TOKEN": token,
+            "APP_SECRET": "a" * 48,
+            "PUBLIC_ORIGIN": "https://cis.example.test",
             "COOKIE_SECURE": "0",
+            "CODE_INTELLIGENCE_OAUTH_STATE_PERSISTENT": "false",
         }
-        with patch.dict(os.environ, env, clear=False), TestClient(cloud.app) as client:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {**env, "CODE_INTELLIGENCE_DATA_DIR": tmp}, clear=False), TestClient(cloud.app) as client:
             self.assertEqual(client.get("/api/tools").status_code, 401)
             login = client.post("/api/login", json={"password": env["APP_PASSWORD"]})
             self.assertEqual(login.status_code, 200)
             self.assertEqual(client.get("/api/tools").status_code, 200)
             health = client.get("/api/health")
             self.assertEqual(health.status_code, 200)
-            self.assertEqual(health.json()["status"], "ok")
-            unauthenticated = client.post(
+            self.assertFalse(health.json()["mcp_enabled"])
+            mcp = client.post(
                 "/mcp",
                 json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
                 headers={"Accept": "application/json, text/event-stream"},
             )
-            self.assertEqual(unauthenticated.status_code, 401)
-            mcp = client.post(
-                "/mcp",
-                json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
-                headers={"Authorization": "Bearer " + token, "Accept": "application/json, text/event-stream"},
-            )
-            self.assertEqual(mcp.status_code, 200)
-            self.assertEqual(mcp.json()["result"]["protocolVersion"], "2025-11-25")
+            self.assertEqual(mcp.status_code, 503)
+            self.assertIn("durable OAuth state", mcp.text)
 
 
 if __name__ == "__main__":

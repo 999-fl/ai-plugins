@@ -107,6 +107,9 @@ class MemoryStore:
 
     def __init__(self, database_path: str | os.PathLike[str] | None = None):
         self._managed_directory = database_path is None
+        self._uses_onedrive = self._managed_directory and bool(
+            os.environ.get("ONEDRIVE_CLIENT_ID") and os.environ.get("ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN")
+        )
         self.database_path = (
             Path(database_path).expanduser().absolute()
             if database_path is not None
@@ -537,14 +540,25 @@ class MemoryStore:
             rows = connection.execute(
                 "SELECT category, COUNT(*) AS count FROM memories GROUP BY category ORDER BY category"
             ).fetchall()
+        if self._uses_onedrive:
+            from .onedrive import _client
+            remote = _client().list_folder("memory")
+            item = next((x for x in remote["items"] if x["name"] == "memory.sqlite3.enc"), None)
+            database_bytes = item.get("size") if item else 0
+            database_path = "OneDrive/Apps/Code Intelligence Studio/memory/memory.sqlite3.enc"
+            privacy_note = "The persistent OneDrive SQLite database is AES-GCM encrypted; a temporary local working copy exists while a memory operation runs."
+        else:
+            database_bytes = self.database_path.stat().st_size if self.database_path.exists() else 0
+            database_path = str(self.database_path)
+            privacy_note = "Local SQLite storage is not encrypted by this implementation."
         return {
             "total_memories": total,
             "categories": {row["category"]: row["count"] for row in rows},
-            "database_path": str(self.database_path),
-            "database_bytes": self.database_path.stat().st_size,
+            "database_path": database_path,
+            "database_bytes": database_bytes,
             "schema_version": SCHEMA_VERSION,
-            "encrypted": False,
-            "privacy_note": "Local SQLite storage is not encrypted by this implementation.",
+            "encrypted": self._uses_onedrive,
+            "privacy_note": privacy_note,
         }
 
 
@@ -635,11 +649,11 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 TOOL_DESCRIPTIONS = {
-    "memory_save": "Save useful, non-sensitive knowledge locally; credentials are redacted before persistence and identical entries are deduplicated.",
-    "memory_search": "Search bounded local memories by keyword and optional project/category, prioritising relevance, matching projects, recent corrections and updates.",
-    "memory_list": "Inspect saved memories with optional project/category filters and a bounded result count.",
-    "memory_delete": "Permanently delete one selected local memory by its ID.",
-    "memory_stats": "Show local memory counts, categories, schema version and database path; SQLite data is not encrypted.",
+    "memory_save": "Save useful, non-sensitive knowledge to the configured persistent store (encrypted OneDrive app-folder in cloud mode, local SQLite in local mode); credentials are redacted and identical entries are deduplicated.",
+    "memory_search": "Search bounded memories in the configured persistent store by keyword and optional project/category, prioritising relevance, matching projects, recent corrections and updates.",
+    "memory_list": "Inspect saved memories in the configured persistent store with optional project/category filters and a bounded result count.",
+    "memory_delete": "Permanently delete one selected memory by its ID from the configured persistent store.",
+    "memory_stats": "Show memory counts, categories, schema version and storage path, including whether the persistent database is encrypted.",
 }
 
 

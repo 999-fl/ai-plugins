@@ -74,9 +74,9 @@ class ProjectAuditTests(unittest.TestCase):
     def test_complete_registry_has_unique_tools_and_discoverable_skills(self):
         tools = server.list_tools()
         names = [item["name"] for item in tools]
-        self.assertGreaterEqual(len(names), 80)
+        self.assertGreaterEqual(len(names), 100)
         self.assertEqual(len(names), len(set(names)))
-        self.assertGreaterEqual(len(skills.list_skills()), 45)
+        self.assertGreaterEqual(len(skills.list_skills()), 100)
         self.assertIn("project-audit", {item["name"] for item in skills.list_skills()})
 
     def test_tool_dispatch_and_project_metrics(self):

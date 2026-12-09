@@ -2,6 +2,8 @@
 
 Private engineering workspace for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 80 registered tools and 45 specialist skills, discoverable through MCP. The optional local STDIO MCP mode remains available.
 
+> **Project handoff:** [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) is the canonical long-form record of the end goal, architecture, implementation status, requirements and remaining work.
+
 ## Cloud PWA
 
 The cloud edition includes an authenticated Android-friendly PWA, remote API, bounded GitHub repository snapshot import, and optional HTTP MCP endpoint. It is designed for a private single-owner deployment.

@@ -15,7 +15,7 @@ The cloud service remains available while your Windows PC is off. Android and Wi
 - Optional HTTP MCP endpoint at /mcp, protected by a separate bearer token.
 - Persistent volume for repository snapshots and SQLite memory.
 
-The current registry is 56+ engineering tools and 38 specialist skills. These are immediately discoverable by a connected MCP client; skills are loaded on demand rather than injected wholesale into the model context. The model/client must actually request the skill resources and invoke tools. This package does not itself provide a hosted LLM, paid model API, or automatic subagent runtime.
+The current registry is 80 engineering tools and 45 specialist skills. These are immediately discoverable by a connected MCP client; skills are loaded on demand rather than injected wholesale into the model context. The model/client must actually request the skill resources and invoke tools. This package does not itself provide a hosted LLM, paid model API, or automatic subagent runtime.
 
 ## Execution and security
 

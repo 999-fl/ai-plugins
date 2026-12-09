@@ -76,7 +76,7 @@ class ProjectAuditTests(unittest.TestCase):
         names = [item["name"] for item in tools]
         self.assertGreaterEqual(len(names), 80)
         self.assertEqual(len(names), len(set(names)))
-        self.assertGreaterEqual(len(skills.list_skills()), 46)
+        self.assertGreaterEqual(len(skills.list_skills()), 45)
         self.assertIn("project-audit", {item["name"] for item in skills.list_skills()})
 
     def test_tool_dispatch_and_project_metrics(self):

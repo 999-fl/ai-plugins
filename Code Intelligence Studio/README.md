@@ -2,7 +2,7 @@
 
 Cloud-first private engineering workspace. The cloud PWA runs on a persistent host so it remains available while your personal devices are offline. The optional local STDIO MCP mode remains available.
 
-ChatGPT-first engineering intelligence for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 80 tools and 46 specialist skills, all discoverable through MCP.
+ChatGPT-first engineering intelligence for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 80 tools and 45 specialist skills, all discoverable through MCP.
 
 
 ## Cloud PWA (0.8.0)

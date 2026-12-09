@@ -328,7 +328,7 @@ async def authorization_server_metadata():
                 "grant_types_supported": ["authorization_code", "refresh_token"],
         "response_types_supported": ["code"],
         "code_challenge_methods_supported": ["S256"],
-        "scopes_supported": [SCOPE],
+        "scopes_supported": [SCOPE, OFFLINE_SCOPE],
         "client_id_metadata_document_supported": True,
     }
 
@@ -397,7 +397,7 @@ async def authorize(request: Request):
             db.execute("INSERT INTO oauth_requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (request_id, client_id, redirect_uri, state, TOKEN_SCOPES, _origin(), challenge,
                         _hash(csrf), int(time.time()) + CODE_TTL))
-        html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Authorize Code Intelligence Studio</title><body><main><h1>Authorize Code Intelligence Studio</h1><p>ChatGPT is requesting access to your private engineering tools.</p><p><strong>Permission:</strong> {SCOPE}</p><form method="post" action="/oauth2/authorize"><input type="hidden" name="request_id" value="{request_id}"><input type="hidden" name="csrf" value="{csrf}"><label>Service owner password <input type="password" name="password" required autocomplete="current-password"></label><button type="submit" name="approve" value="yes">Authorize</button><button type="submit" name="approve" value="no">Deny</button></form></main></body></html>"""
+        html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Authorize Code Intelligence Studio</title><body><main><h1>Authorize Code Intelligence Studio</h1><p>ChatGPT is requesting access to your private engineering tools.</p><p><strong>Permission:</strong> {SCOPE} and {OFFLINE_SCOPE} (maintain your connection)</p><form method="post" action="/oauth2/authorize"><input type="hidden" name="request_id" value="{request_id}"><input type="hidden" name="csrf" value="{csrf}"><label>Service owner password <input type="password" name="password" required autocomplete="current-password"></label><button type="submit" name="approve" value="yes">Authorize</button><button type="submit" name="approve" value="no">Deny</button></form></main></body></html>"""
         return HTMLResponse(html, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
     except (HTTPException, ValueError, TypeError) as exc:
         detail = exc.detail if isinstance(exc, HTTPException) else "Invalid OAuth request."

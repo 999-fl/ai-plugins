@@ -14,7 +14,7 @@ RUN python -m pip install --no-cache-dir ".[cloud]" \
     && groupadd --system studio \
     && useradd --system --gid studio --home-dir /nonexistent --shell /usr/sbin/nologin studio \
     && mkdir -p /data \
-    && chown -R studio:studio /data /app
+    && chmod 700 /data && chown -R studio:studio /data
 
 USER studio
 EXPOSE 8080

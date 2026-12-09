@@ -122,6 +122,8 @@ jobs:
         run: |
           Set-Location (Join-Path $env:GITHUB_WORKSPACE 'Code Intelligence Studio')
           $env:PYTHONPATH = (Get-Location).Path
+          python -m pip install -e ".[cloud]"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s tests -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

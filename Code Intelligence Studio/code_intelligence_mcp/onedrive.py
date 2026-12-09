@@ -160,14 +160,16 @@ class OneDriveAppFolder:
         parsed = urlsplit(target)
         if parsed.scheme != "https" or parsed.hostname != "graph.microsoft.com":
             raise OneDriveError("Refusing an unexpected Microsoft Graph destination.")
+        force_refresh = False
         for attempt in range(3):
-            token = self.access_token(force_refresh=(attempt == 1))
+            token = self.access_token(force_refresh=force_refresh)
             request_headers = {"Authorization": "Bearer " + token}
             request_headers.update(headers or {})
             try:
                 with httpx.Client(timeout=self.timeout, follow_redirects=follow_redirects) as client:
                     response = client.request(method, target, content=content, json=json_body, headers=request_headers)
                 if response.status_code == 401 and attempt == 0:
+                    force_refresh = True
                     continue
                 if response.status_code in {429, 503, 504} and attempt < 2:
                     retry_after = response.headers.get("Retry-After", "")
@@ -354,7 +356,11 @@ class OneDriveAppFolder:
 
     def delete_file(self, relative_path: str, *, if_match: str | None = None) -> dict[str, Any]:
         headers = {"If-Match": if_match} if if_match else None
-        self._request("DELETE", f"/me/drive/special/approot:/{_encoded_path(relative_path)}", headers=headers)
+        try:
+            self._request("DELETE", f"/me/drive/special/approot:/{_encoded_path(relative_path)}", headers=headers)
+        except OneDriveError as exc:
+            if "HTTP 404" not in str(exc):
+                raise
         return {"path": _safe_path(relative_path), "deleted": True}
 
     def encrypt_blob(self, value: bytes, purpose: str) -> bytes:

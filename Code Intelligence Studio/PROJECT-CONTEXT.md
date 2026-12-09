@@ -298,58 +298,151 @@ Important limitations:
 - Therefore it must not be described as durable cloud memory today.
 - No refresh token or secret should be stored in the database or OneDrive folder.
 
+
+### 4.6 Additional quality_audit.py registry — 28 tools
+
+This module adds bounded, read-only diagnostics and is registered by extended.py. The current tool names are:
+- inspect_python_type_hints
+- inspect_python_docstrings
+- inspect_python_async_patterns
+- inspect_python_subprocess_usage
+- inspect_python_unsafe_deserialization
+- inspect_javascript_dangerous_apis
+- inspect_npm_scripts
+- inspect_tsconfig
+- inspect_openapi_documents
+- inspect_sql_injection_patterns
+- inspect_secret_file_candidates
+- inspect_container_healthchecks
+- inspect_kubernetes_manifests
+- inspect_terraform_resources
+- inspect_sbom_files
+- inspect_test_skip_markers
+- inspect_xml_configs
+- inspect_shell_dangerous_patterns
+- inspect_github_actions_pinning
+- inspect_python_exception_bare_handlers
+- inspect_python_mutable_defaults
+- inspect_config_duplicate_keys
+- inspect_markdown_links
+- inspect_license_headers
+- inspect_python_star_imports
+- inspect_python_dynamic_execution
+- inspect_frontend_storage_apis
+- inspect_http_security_headers
+
+These checks inspect repository text/AST/configuration only. They do not execute code, contact services, validate cloud deployments or replace full security tools. All return bounded structured output with explicit heuristic limitations.
 ## 5. The 105 current specialist skills
 
-The reviewed branch contains 45 SKILL.md files, dynamically discoverable by skills.py:
+The following 105 individual SKILL.md files are present in the reviewed branch and dynamically discoverable by skills.py:
 
-1. adversarial-verification
-2. api-contract-audit
-3. api-evolution
-4. architecture-design
-5. architecture-mapping
-6. autonomous-workflow
-7. change-impact-analysis
-8. ci-pipeline-audit
-9. code-review-security
-10. coding-orchestrator
-11. container-security-audit
-12. debugging-root-cause
-13. dependency-risk-audit
-14. dependency-supply-chain-audit
-15. documentation-engineering
-16. implementation-and-refactoring
-17. incident-debugging
-18. orchestration-engine
-19. performance-engineering
-20. performance-investigation
-21. persistent-memory
-22. project-audit
-23. prompt-and-model-strategy
-24. python-call-tracing
-25. python-import-graph
-26. quality-gates
-27. reasoning-audit
-28. reasoning-quality
-29. refactor-performance
-30. release-documentation
-31. release-engineering
-32. release-readiness
-33. repository-intelligence
-34. repository-navigation
-35. secrets-configuration-audit
-36. secure-implementation
-37. secure-supply-chain
-38. test-coverage-design
-39. test-failure-triage
-40. test-intelligence
-41. test-strategy
-42. testing-quality
-43. tool-capability-orchestration
-44. tool-orchestration
-45. workflow-customisation
+1. accessibility-engineering
+2. adversarial-verification
+3. android-application-architecture
+4. api-contract-audit
+5. api-design-review
+6. api-evolution
+7. api-performance-review
+8. application-configuration-review
+9. application-logging-review
+10. application-security-architecture
+11. architecture-decision-records
+12. architecture-design
+13. architecture-mapping
+14. async-concurrency-review
+15. authentication-authorization-review
+16. autonomous-workflow
+17. backup-recovery-engineering
+18. build-system-engineering
+19. cache-design-review
+20. change-impact-analysis
+21. ci-pipeline-audit
+22. cloud-cost-engineering
+23. cloud-deployment-review
+24. code-generation-quality
+25. code-review-security
+26. coding-orchestrator
+27. container-security-audit
+28. database-index-review
+29. database-transaction-design
+30. debugging-root-cause
+31. dependency-risk-audit
+32. dependency-supply-chain-audit
+33. dependency-upgrade-planning
+34. desktop-application-security
+35. documentation-engineering
+36. event-driven-architecture
+37. feature-flag-engineering
+38. file-upload-security
+39. frontend-state-management
+40. git-branching-release-workflow
+41. github-actions-engineering
+42. graphql-api-review
+43. http-protocol-debugging
+44. implementation-and-refactoring
+45. incident-debugging
+46. incident-postmortem
+47. integration-contract-testing
+48. ios-application-architecture
+49. javascript-module-architecture
+50. kubernetes-security-review
+51. latency-budget-design
+52. legacy-code-modernization
+53. linux-service-hardening
+54. mobile-offline-first-design
+55. network-boundary-review
+56. oauth-protocol-review
+57. observability-engineering
+58. open-source-license-review
+59. orchestration-engine
+60. package-publishing-engineering
+61. performance-benchmark-design
+62. performance-engineering
+63. performance-investigation
+64. persistent-memory
+65. privacy-data-minimization
+66. project-audit
+67. prompt-and-model-strategy
+68. python-api-design
+69. python-call-tracing
+70. python-import-graph
+71. python-packaging-review
+72. quality-gates
+73. rate-limit-design
+74. reasoning-audit
+75. reasoning-quality
+76. refactor-performance
+77. release-artifact-verification
+78. release-documentation
+79. release-engineering
+80. release-readiness
+81. repository-intelligence
+82. repository-migration-planning
+83. repository-navigation
+84. resilience-chaos-testing
+85. rest-api-security
+86. secrets-configuration-audit
+87. secure-implementation
+88. secure-supply-chain
+89. supply-chain-provenance
+90. system-design-interview
+91. test-coverage-design
+92. test-data-management
+93. test-failure-triage
+94. test-flakiness-investigation
+95. test-intelligence
+96. test-strategy
+97. testing-quality
+98. threat-modeling-workshop
+99. tool-capability-orchestration
+100. tool-orchestration
+101. typescript-type-system-review
+102. ui-form-validation
+103. web-performance-audit
+104. webhook-security
+105. workflow-customisation
 
-The live repository now contains 105 specialist skills. The independent 100+ skills target is met in source. New skills should fill genuine capability gaps, not duplicate these with slightly different wording. Skills should guide the model on when to use tools, evidence required, workflows, safety boundaries, verification, outputs and common failure modes.
-
+The independent 100+ skills target is met in source. Skills are dynamically loaded from the skills directory and exposed through MCP resources and prompts. Each added specialist file includes domain-specific usage guidance, evidence mapping, risk review, implementation, verification, handoff expectations and failure modes. Continue to review for domain-specific depth and avoid adding duplicate/filler entries.
 ## 6. Repository changes and design decisions already present
 
 The project has evolved from earlier local companion and tunnel-oriented work toward a remote Azure-hosted MCP service.

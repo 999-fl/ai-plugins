@@ -41,20 +41,11 @@ jobs:
       - name: Parse embedded tray controller
         shell: pwsh
         run: |
-          $installerPath = Join-Path $env:GITHUB_WORKSPACE 'Install-Code-Intelligence-Studio.ps1'
-          $lines = [System.IO.File]::ReadAllLines($installerPath)
-          $startMarker = '$traySource = @' + [char]39
-          $endMarker = [char]39 + '@'
-          $start = -1
-          $end = -1
-          for ($i = 0; $i -lt $lines.Length; $i++) {
-            if ($start -lt 0 -and $lines[$i].Trim() -ceq $startMarker) { $start = $i; continue }
-            if ($start -ge 0 -and $lines[$i].Trim() -ceq $endMarker) { $end = $i; break }
-          }
-          if ($start -lt 0 -or $end -le $start) { throw 'Could not locate the embedded tray controller here-string.' }
-          $body = $lines[($start + 1)..($end - 1)] -join [Environment]::NewLine
+          $installer = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Install-Code-Intelligence-Studio.ps1') -Raw
+          $match = [regex]::Match($installer, "(?s)`$traySource\s*=\s*@'\r?\n(?<body>.*?)\r?\n'@")
+          if (-not $match.Success) { throw 'Could not locate the embedded tray controller here-string.' }
           $trayPath = Join-Path $env:RUNNER_TEMP 'CodeIntelligence-Tray.validation.ps1'
-          Set-Content -LiteralPath $trayPath -Value $body -Encoding UTF8
+          Set-Content -LiteralPath $trayPath -Value $match.Groups['body'].Value -Encoding UTF8
           $tokens = $null
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile($trayPath, [ref]$tokens, [ref]$errors) | Out-Null

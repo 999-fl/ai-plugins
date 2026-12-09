@@ -688,3 +688,15 @@ The installer now requires explicit confirmation of the displayed OneDrive ident
 The installer does not complete the ChatGPT browser OAuth callback on the user's behalf. The remaining user-owned step is to add the deployed HTTPS MCP URL through ChatGPT's supported web connection flow and complete OAuth consent. Mobile-client availability must be confirmed on the actual ChatGPT Android app; the separate CIS PWA is Android-friendly.
 
 Recovery note: the installer currently stores its APP_SECRET in a DPAPI-protected per-user/per-machine state file and Azure Container Apps secret. The user must securely preserve the installer state or recovery material; losing both the local DPAPI state and the deployed Azure secret can make existing encrypted OneDrive data unrecoverable. This is a known operational recovery limitation to address before long-term production use.
+
+
+## 17. Current verified handoff — 2026-12-09 20:35 UTC
+
+- Current branch head at this handoff: `12529ff648080effcd4705ef498f23c7f18530de` (README status/usage clarification after the full validation commit).
+- Inventory: 114 registered MCP tools and 106 skill files. The 61 skills added beyond the original 45 have domain-specific procedures, evidence requirements, verification and handoff sections; the regression test enforces their presence and uniqueness.
+- Full CI validation for the current code/installer and final README state: run `48398806699`, success. It passed PowerShell parser validation, Python dependency install/compile, PWA checks, all 86 unit/security tests, production Docker build and Azure Bicep validation.
+- Installer performs exact-commit validation and container-publication dispatch, confirms the separate OneDrive identity, verifies encrypted OAuth/memory persistence before and after the final Azure revision, checks OAuth discovery, MCP initialize/tools/list, OAuth security schemes and the per-tool `mcp/www_authenticate` challenge, then packages and validates the plugin ZIP.
+- Cloud validation now runs on PRs/manual dispatch; container publication runs on main/manual dispatch. The installer explicitly dispatches both workflows for the exact feature-branch SHA to avoid publishing every development commit.
+- PR #3 remains open and draft, base `feat/code-intelligence-cloud-installer`, head `feat/azure-students-zero-cost`; it has not been merged or retargeted to main.
+- No Azure resources have been deployed and no user OneDrive/Entra account has been connected. The actual ChatGPT browser OAuth handshake and Android custom-MCP availability remain unverified. The user must supply an Entra app-registration client ID, sign into the intended Azure for Students subscription, confirm spendingLimit=On, and explicitly confirm the OneDrive identity when running the installer.
+- Current storage limits: OneDrive simple file/snapshot operations are capped at 50 MB; Graph delta sync/resumable uploads are not implemented. APP_SECRET recovery currently depends on DPAPI state tied to the same Windows user/machine and the Azure Container Apps secret; portable recovery-key export remains a production hardening task.

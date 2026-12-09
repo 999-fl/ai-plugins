@@ -1,6 +1,6 @@
-# Code Intelligence Studio 0.8.0
+# Code Intelligence Studio 0.9.0
 
-Private engineering workspace for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 114 registered tools and 105 specialist skills, discoverable through MCP. The optional local STDIO MCP mode remains available.
+Private engineering workspace for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 114 registered tools and 106 specialist skills, discoverable through MCP. The optional local STDIO MCP mode remains available.
 
 > **Project handoff:** [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) is the canonical long-form record of the end goal, architecture, implementation status, requirements and remaining work.
 
@@ -20,9 +20,11 @@ OpenAI requires OAuth 2.1 authorization-code + PKCE S256, protected-resource and
 
 OpenAI's current custom remote MCP requirements and account/surface availability are documented at https://developers.openai.com/plugins/build/auth.
 
-## One-run Windows installer\n\nThe repository root contains `Install-CIS.ps1`. It installs Azure CLI and GitHub CLI if needed, authenticates through their official browser/device-code flows, checks the Azure for Students spending limit, builds/publishes the public container image, signs into the separate OneDrive account, deploys the Consumption app, verifies encrypted OneDrive persistence and only then enables MCP OAuth. A Microsoft Entra app registration is required for the OneDrive account; it must support personal and work/school accounts and delegated `Files.ReadWrite.AppFolder` plus `User.Read`. The installer asks for its client ID.\n\nThe installer preserves its signing/encryption secret in a DPAPI-protected file under the current Windows user profile so reruns do not invalidate existing OneDrive data. Run it again as the same Windows user on the same Windows installation.\n\n## Tools and skills
+## One-run Windows installer
 
-The registry contains 114 engineering tools and 105 specialist skills. Tools are exposed through MCP `tools/list`; skill metadata and full instructions are available through MCP resources/prompts. This package does not itself provide a hosted LLM or claim a full automatic multi-agent runtime.
+The repository root contains `Install-CIS.ps1`. It installs Azure CLI and GitHub CLI if needed, authenticates through their official browser/device-code flows, checks the Azure for Students spending limit, builds/publishes the public container image, signs into the separate OneDrive account, deploys the Consumption app, verifies encrypted OneDrive persistence and only then enables MCP OAuth. A Microsoft Entra app registration is required for the OneDrive account; it must support personal and work/school accounts and delegated `Files.ReadWrite.AppFolder` plus `User.Read`. The installer asks for its client ID.\n\nThe installer preserves its signing/encryption secret in a DPAPI-protected file under the current Windows user profile so reruns do not invalidate existing OneDrive data. Run it again as the same Windows user on the same Windows installation.\n\n## Tools and skills
+
+The registry contains 114 engineering tools and 106 specialist skills. Tools are exposed through MCP `tools/list`; skill metadata and full instructions are available through MCP resources/prompts. This package does not itself provide a hosted LLM or claim a full automatic multi-agent runtime.
 
 ## Execution and security
 

@@ -459,10 +459,20 @@ TOOL_DESCRIPTIONS = {
 }
 
 
+TOOL_REQUIRED = {
+    "onedrive_status": [],
+    "onedrive_ensure_structure": [],
+    "onedrive_list_files": [],
+    "onedrive_read_file": ["path"],
+    "onedrive_write_file": ["path", "content"],
+    "onedrive_delete_file": ["path"],
+}
+
+
 def list_tools() -> list[dict[str, Any]]:
     return [{"name": name, "description": TOOL_DESCRIPTIONS[name],
              "inputSchema": {"type": "object", "properties": TOOL_SCHEMAS[name],
-                             "required": [key for key in ("path", "content") if key in TOOL_SCHEMAS[name] and key in {"path", "content"}]}}
+                             "required": TOOL_REQUIRED[name]}}
             for name in TOOL_FUNCTIONS]
 
 

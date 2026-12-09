@@ -10,7 +10,7 @@
   },
   "name": "code-intelligence-mcp",
   "version": "0.8.0",
-  "description": "Engineering intelligence with 80 registered MCP tools and 45 specialist skills, persistent memory and an optional private cloud PWA. Remote MCP currently uses bearer authentication; ChatGPT OAuth is not yet implemented.",
+  "description": "Engineering intelligence with 108 registered MCP tools and 105 specialist skills, local SQLite memory and an optional private single-owner cloud PWA. Remote MCP currently uses bearer authentication; ChatGPT OAuth is not yet implemented.",
   "author": {
     "name": "xx studiosxx",
     "email": "rockys.studio.vibez@gmail.com"

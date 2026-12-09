@@ -1,10 +1,12 @@
 name: Code Intelligence Studio validation
 
 on:
-  push:
-    branches:
-      - feat/azure-students-zero-cost
   workflow_dispatch:
+  pull_request:
+
+concurrency:
+  group: cis-validation-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

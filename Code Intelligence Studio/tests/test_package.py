@@ -24,7 +24,7 @@ class CodeIntelligenceTests(unittest.TestCase):
         self.assertIn("project-audit", instructions)
         self.assertIn("do not wait for the user to request or install", instructions)
         listed = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        self.assertEqual(len(listed["result"]["tools"]), 108)
+        self.assertEqual(len(listed["result"]["tools"]), 114)
 
     def test_tools_representative_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -9,6 +9,7 @@ on:
       - "Code Intelligence Studio/**"
       - "azure/**"
       - ".github/workflows/publish-cis-container.yml"
+      - "Install-CIS.ps1"
   workflow_dispatch:
 
 permissions:

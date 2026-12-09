@@ -131,7 +131,14 @@ class MemoryStore:
                 os.close(descriptor)
             os.chmod(path, 0o600)
 
-        connection = sqlite3.connect(path, timeout=5)
+        use_onedrive = self._managed_directory and bool(
+            os.environ.get("ONEDRIVE_CLIENT_ID") and os.environ.get("ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN")
+        )
+        if use_onedrive:
+            from .onedrive import _client
+            connection = _client().open_sqlite("memory/memory.sqlite3", path, "memory-database-v1", timeout=5)
+        else:
+            connection = sqlite3.connect(path, timeout=5)
         connection.row_factory = sqlite3.Row
         try:
             connection.execute("PRAGMA busy_timeout = 5000")
@@ -140,7 +147,10 @@ class MemoryStore:
             if os.name != "nt":
                 os.chmod(path, 0o600)
         except Exception:
-            connection.close()
+            if hasattr(connection, "abort"):
+                connection.abort()
+            else:
+                connection.close()
             raise
         return connection
 

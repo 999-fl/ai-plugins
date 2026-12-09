@@ -127,7 +127,7 @@ Azure Container Apps Consumption is the selected deployment design in the review
 - 0.5 CPU and 1 GiB memory.
 - Minimum replicas 0 and maximum replicas 1.
 - No application log destination.
-- Secure deployment parameters for the UI password, session signing secret and current MCP bearer token.
+- Secure deployment parameters for the UI password, session/encryption signing secret and OneDrive bootstrap refresh token. The static MCP bearer secret parameter has been removed.
 
 The Bicep template does not create a subscription, resource group, container registry, storage account, persistent disk, custom domain or paid monitoring system. A deployment must use an image hosted somewhere accessible; the documented design suggests a public GitHub Container Registry image. No image publishing or live app deployment has been proven by this review.
 
@@ -202,7 +202,7 @@ The current OAUTH-AND-INSTALLER.md target specification requires:
 
 OneDrive uses a separate delegated Microsoft OAuth connection. It is not the same token, client registration or audience as ChatGPT-to-CIS authentication. Keep the identity domains separate.
 
-**Current status:** the remote endpoint at /mcp still calls the fixed bearer-token validation function. The Bicep template still takes MCP_ACCESS_TOKEN. No ChatGPT OAuth authorization server, protected-resource metadata, token exchange, CIMD validation or successful ChatGPT interoperability test has been implemented. Do not label the current endpoint ChatGPT OAuth-ready.
+**Current status:** `oauth.py` implements protected-resource and authorization-server metadata, DCR public-client registration, authorization-code + PKCE S256, resource-bound HS256 access tokens, rotating refresh tokens, revocation and the MCP 401 challenge. `cloud.py` validates these tokens and annotates every tool with OAuth security metadata. The fixed MCP bearer secret has been removed from Bicep and cloud configuration. The MCP endpoint fails closed until OneDrive OAuth-state persistence has been verified and `oauthStatePersistent=true` is deployed. A real ChatGPT connector interoperability test has not yet been run; do not claim live ChatGPT OAuth readiness.
 
 ### 3.5 Client and interface
 
@@ -463,8 +463,8 @@ The current branch's README documents OAuth 2.1 DCR/PKCE source implementation, 
 ### Known stale documentation/workflow items requiring cleanup
 
 These must be checked and resolved before declaring the project ready:
-- .github/workflows/windows-installer.yml still refers to old deployment paths and old Fly.io/Oracle installer artefacts. It expects Deploy-Code-Intelligence-Studio.ps1, Install-Code-Intelligence-Studio.ps1 and an Oracle deployer that are not present in the reviewed branch tree. Its trigger branches also do not align with the currently reviewed PR head/base. Treat this workflow as stale/broken until rewritten or removed and CI confirms it.
-- Root WINDOWS-INSTALLER.md describes a different older 0.7.4 Windows local companion setup using an OpenAI Secure MCP Tunnel ID and runtime API key. That is not the desired Azure-hosted OAuth/OneDrive one-run installer. The script it documents is not present in the reviewed branch tree. Reconcile or clearly archive this legacy document.
+- The obsolete `.github/workflows/windows-installer.yml` workflow was removed. The active workflows are `cloud-validation.yml` and `publish-cis-container.yml`.
+- Root `WINDOWS-INSTALLER.md` is legacy documentation for an older 0.7.4 local companion/tunnel setup. It must be rewritten to point to the new `Install-CIS.ps1` or removed before release.
 - The cloud-validation workflow now runs on pull requests without a branch allowlist and validates the Windows installer syntax, Python package, PWA, tests, container and Bicep.
 - Keep old tunnel-based/local companion documentation from being confused with the new remote-hosted endpoint. The new target should not depend on a home PC, tunnel daemon or manually managed static bearer secret.
 
@@ -628,4 +628,4 @@ The provider encrypts the rotated OneDrive refresh token, the OAuth SQLite datab
 
 Cloud memory now uses an encrypted SQLite file in `memory/memory.sqlite3.enc` when OneDrive credentials are configured. OAuth client registrations, pending codes and refresh-token hashes use an encrypted SQLite file in `system/oauth-state.sqlite3.enc`. Both databases are synchronized through a per-file process lock and written back to OneDrive when the connection closes. This is a single-replica design; do not increase replicas without distributed locking and conflict-safe database semantics.
 
-The installer source now performs account identity checks, app-folder creation, encrypted file round-trip, encrypted OAuth database reopen, encrypted memory round-trip and only then enables `oauthStatePersistent=true`. GitHub CI uses mocked provider tests and does not prove a live OneDrive account connection. Imported GitHub workspace snapshots are now written as bounded ZIPs to `projects/<workspace-id>/` and restored on demand; real Graph and scale-to-zero recovery remain unverified.
+The installer source performs account identity checks, app-folder creation, encrypted file round-trip, encrypted OAuth database reopen, encrypted memory round-trip and only then enables `oauthStatePersistent=true`. GitHub CI uses mocked provider tests and does not prove a live OneDrive account connection. Imported GitHub workspace snapshots are written as bounded ZIPs to `projects/<workspace-id>/` and restored on demand; real Graph and scale-to-zero recovery remain unverified.

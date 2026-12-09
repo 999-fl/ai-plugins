@@ -79,6 +79,21 @@ class ProjectAuditTests(unittest.TestCase):
         self.assertGreaterEqual(len(skills.list_skills()), 100)
         self.assertIn("project-audit", {item["name"] for item in skills.list_skills()})
 
+    def test_specialist_skill_bodies_are_distinct_and_actionable(self):
+        entries = skills.list_skills()
+        bodies = [skills.get_skill(item["name"])["content"] for item in entries]
+        self.assertGreaterEqual(len(entries), 100)
+        self.assertEqual(len(bodies), len(set(bodies)))
+        self.assertFalse(any(
+            "Use this specialist workflow when a task materially involves" in body
+            for body in bodies
+        ))
+        self.assertTrue(all(
+            ("## Verification" in body or "## Workflow" in body)
+            and ("## Deliverables" in body or "## Output" in body)
+            for body in bodies
+        ))
+
     def test_tool_dispatch_and_project_metrics(self):
         metrics = project_audit.call_tool("project_metrics", {"project_root": str(self.root)})
         self.assertGreater(metrics["source_files"], 0)

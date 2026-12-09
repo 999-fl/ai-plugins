@@ -298,6 +298,55 @@ try {
         Write-Host "Scale: 0–1 Container Apps Consumption replicas"
         Write-Host "Billing protection: spendingLimit=On"
         Write-Host "Next: add the HTTPS MCP endpoint in ChatGPT and complete OAuth authorization."
+
+        Write-Step "Building the portable ChatGPT plugin ZIP"
+        try {
+            $repoArchive = Join-Path $work "repository.zip"
+            Invoke-WebRequest -Uri "https://github.com/$Repository/archive/refs/heads/$Branch.zip" -OutFile $repoArchive -UseBasicParsing
+            $extractRoot = Join-Path $work "repository"
+            Expand-Archive -Path $repoArchive -DestinationPath $extractRoot -Force
+            $sourceRoot = Get-ChildItem -Path $extractRoot -Directory | Where-Object {
+                Test-Path (Join-Path $_.FullName "Code Intelligence Studio\plugin-package\plugin.json")
+            } | Select-Object -First 1
+            if (-not $sourceRoot) { Fail "The plugin package templates were not found in the downloaded repository." }
+
+            $pluginRoot = Join-Path $work "Code-Intelligence-Studio-Plugin"
+            New-Item -ItemType Directory -Path $pluginRoot -Force | Out-Null
+            Copy-Item -Path (Join-Path $sourceRoot.FullName "Code Intelligence Studio\plugin-package\*") -Destination $pluginRoot -Recurse -Force
+            Copy-Item -Path (Join-Path $sourceRoot.FullName "Code Intelligence Studio\skills") -Destination $pluginRoot -Recurse -Force
+            Copy-Item -Path (Join-Path $sourceRoot.FullName "Code Intelligence Studio\PRIVACY.md") -Destination $pluginRoot -Force
+            Copy-Item -Path (Join-Path $sourceRoot.FullName "Code Intelligence Studio\TERMS.md") -Destination $pluginRoot -Force
+
+            $mcpFile = Join-Path $pluginRoot "mcp.json"
+            $mcpConfig = Get-Content -Path $mcpFile -Raw | ConvertFrom-Json
+            $mcpServer = $mcpConfig.mcpServers.PSObject.Properties["code-intelligence-studio"].Value
+            $mcpServer.url = "$origin/mcp"
+            $mcpConfig | ConvertTo-Json -Depth 16 | Set-Content -Path $mcpFile -Encoding UTF8
+
+            $skillCount = @(Get-ChildItem -Path (Join-Path $pluginRoot "skills") -Directory | Where-Object {
+                Test-Path (Join-Path $_.FullName "SKILL.md")
+            }).Count
+            if ($skillCount -lt 100) { Fail "Plugin package contains only $skillCount skills; at least 100 are required." }
+
+            $desktop = Join-Path $env:USERPROFILE "Desktop"
+            New-Item -ItemType Directory -Path $desktop -Force | Out-Null
+            $pluginZip = Join-Path $desktop "Code-Intelligence-Studio-Plugin.zip"
+            Compress-Archive -Path (Join-Path $pluginRoot "*") -DestinationPath $pluginZip -CompressionLevel Optimal -Force
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $archiveCheck = [IO.Compression.ZipFile]::OpenRead($pluginZip)
+            try {
+                if (-not $archiveCheck.GetEntry("plugin.json") -or -not $archiveCheck.GetEntry("mcp.json")) {
+                    Fail "The generated ZIP is missing its root plugin manifests."
+                }
+                $packagedSkills = @($archiveCheck.Entries | Where-Object { $_.FullName -match "^skills/[^/]+/SKILL\.md$" }).Count
+                if ($packagedSkills -lt 100) { Fail "The generated ZIP contains only $packagedSkills skills." }
+            }
+            finally { $archiveCheck.Dispose() }
+            Write-Host "Plugin ZIP: $pluginZip ($packagedSkills skills)" -ForegroundColor Green
+        }
+        catch {
+            Write-Warning "The cloud service is deployed, but plugin ZIP packaging failed: $($_.Exception.Message)"
+        }
     }
     finally {
         Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

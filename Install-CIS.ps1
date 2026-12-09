@@ -208,7 +208,8 @@ try {
     $commit = (& gh api "repos/$Repository/commits/$encodedBranch" --jq ".sha").Trim()
     $image = "ghcr.io/999-fl/code-intelligence-studio:$commit"
 
-    Write-Step "Waiting for successful validation of the exact source commit"
+    Write-Step "Dispatching validation for the exact source commit"
+    Invoke-Native "gh" @("workflow", "run", "cloud-validation.yml", "--repo", $Repository, "--ref", $Branch)
     $validationRunId = $null
     for ($attempt = 0; $attempt -lt 90; $attempt++) {
         $checks = @(& gh run list --repo $Repository --workflow "cloud-validation.yml" --branch $Branch --limit 20 --json databaseId,status,conclusion,headSha | ConvertFrom-Json)
@@ -221,21 +222,6 @@ try {
             }
         }
         Start-Sleep -Seconds 10
-    }
-    if (-not $validationRunId) {
-        Invoke-Native "gh" @("workflow", "run", "cloud-validation.yml", "--repo", $Repository, "--ref", $Branch)
-        for ($attempt = 0; $attempt -lt 90; $attempt++) {
-            $checks = @(& gh run list --repo $Repository --workflow "cloud-validation.yml" --branch $Branch --limit 20 --json databaseId,status,conclusion,headSha | ConvertFrom-Json)
-            $check = $checks | Where-Object { $_.headSha -eq $commit } | Select-Object -First 1
-            if ($check) {
-                $validationRunId = $check.databaseId
-                if ($check.status -eq "completed") {
-                    if ($check.conclusion -ne "success") { Fail "Source validation failed for commit $commit. See GitHub Actions run $validationRunId." }
-                    break
-                }
-            }
-            Start-Sleep -Seconds 10
-        }
     }
     if (-not $validationRunId) { Fail "No validation run was found for exact source commit $commit." }
     $validation = (& gh run view $validationRunId --repo $Repository --json status,conclusion,headSha | ConvertFrom-Json)

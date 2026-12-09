@@ -1,30 +1,32 @@
 ---
 name: webhook-security
-description: "Verify signature over raw body, timestamp tolerance, replay prevention, secret rotation and event allowlisting. Make handlers idempotent and bound payload size. Avoid trusting source IP alone. Test invalid signatures, duplicate delivery and delayed events."
+description: "Secure webhook ingestion and delivery against forgery, replay, duplicate processing, SSRF and delivery storms."
 ---
 
-# Webhook security
+# Webhook Security
 
-## When to use
-Use this specialist workflow when a task materially involves webhook security. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Secure webhook ingestion and delivery against forgery, replay, duplicate processing, SSRF and delivery storms.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Map each provider, endpoint, signing algorithm, secret rotation method, timestamp tolerance, event identifier, delivery retry policy, source network, payload schema, downstream side effect and acknowledgement behavior. Inspect raw-body handling, reverse proxies, queueing and audit logs.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+1. Verify signatures over the exact raw request bytes using constant-time comparison; reject unsigned or unsupported algorithms and never trust a parsed/re-serialized body.
+2. Validate timestamp freshness and bind the signature to the intended endpoint/provider. Design key rotation with overlapping current/next secrets and explicit retirement.
+3. Persist a unique provider/event ID before acknowledging delivery. Make handlers idempotent so retries cannot repeat payments, deployments, notifications or destructive actions.
+4. Enforce body size, content type, schema version, request timeout and per-provider rate limits. Do not fetch arbitrary URLs embedded in payloads; route any callback URL through SSRF-safe destination validation.
+5. Acknowledge quickly after durable enqueue, then process asynchronously with bounded retries, exponential backoff, dead-letter handling and operator replay controls.
+6. Protect outbound webhook delivery with TLS verification, signed payloads, stable event IDs, bounded response reads and destination allowlists where the product contract permits them.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Test invalid signature, altered body, stale/future timestamp, replayed event ID, duplicate concurrent delivery, rotated key, malformed JSON, oversized body, slow consumer, downstream outage, retry exhaustion and malicious callback URLs. Confirm no side effect occurs before authentication and idempotency checks pass.
+
+## Deliverables
+Provide a provider-by-provider trust matrix, signature verification evidence, replay/idempotency design, retry/dead-letter policy, secret-rotation runbook and negative tests. Distinguish inbound verification from outbound signing and never claim delivery exactly once.
+
+## Safety and quality rules
+- Keep signing secrets out of logs, URLs, error messages and test output.
+- Use provider-documented canonicalization and signature formats; do not invent a compatible scheme.
+- Preserve raw request bytes until signature verification completes.
+- Never allow a webhook payload to select an unrestricted internal network destination.

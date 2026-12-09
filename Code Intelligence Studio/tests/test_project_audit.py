@@ -74,10 +74,26 @@ class ProjectAuditTests(unittest.TestCase):
     def test_complete_registry_has_unique_tools_and_discoverable_skills(self):
         tools = server.list_tools()
         names = [item["name"] for item in tools]
-        self.assertGreaterEqual(len(names), 80)
+        self.assertGreaterEqual(len(names), 100)
         self.assertEqual(len(names), len(set(names)))
-        self.assertGreaterEqual(len(skills.list_skills()), 45)
+        self.assertGreaterEqual(len(skills.list_skills()), 100)
         self.assertIn("project-audit", {item["name"] for item in skills.list_skills()})
+
+    def test_specialist_skill_bodies_are_distinct_and_actionable(self):
+        entries = skills.list_skills()
+        bodies = [skills.get_skill(item["name"])["content"] for item in entries]
+        self.assertGreaterEqual(len(entries), 100)
+        self.assertEqual(len(bodies), len(set(bodies)))
+        self.assertFalse(any(
+            "Use this specialist workflow when a task materially involves" in body
+            for body in bodies
+        ))
+        specialist_names = ["accessibility-engineering","android-application-architecture","api-design-review","api-performance-review","application-configuration-review","application-logging-review","application-security-architecture","architecture-decision-records","async-concurrency-review","authentication-authorization-review","backup-recovery-engineering","build-system-engineering","cache-design-review","cis-onboarding","cloud-cost-engineering","cloud-deployment-review","code-generation-quality","database-index-review","database-transaction-design","dependency-upgrade-planning","desktop-application-security","event-driven-architecture","feature-flag-engineering","file-upload-security","frontend-state-management","git-branching-release-workflow","github-actions-engineering","graphql-api-review","http-protocol-debugging","incident-postmortem","integration-contract-testing","ios-application-architecture","javascript-module-architecture","kubernetes-security-review","latency-budget-design","legacy-code-modernization","linux-service-hardening","mobile-offline-first-design","network-boundary-review","oauth-protocol-review","observability-engineering","open-source-license-review","package-publishing-engineering","performance-benchmark-design","privacy-data-minimization","python-api-design","python-packaging-review","rate-limit-design","release-artifact-verification","repository-migration-planning","resilience-chaos-testing","rest-api-security","supply-chain-provenance","system-design-interview","test-data-management","test-flakiness-investigation","threat-modeling-workshop","typescript-type-system-review","ui-form-validation","web-performance-audit","webhook-security"]
+        for name in specialist_names:
+            body = skills.get_skill(name)["content"]
+            self.assertTrue("## Verification" in body or "## Verification matrix" in body, name)
+            self.assertTrue("## Deliverables" in body or "## Required handoff" in body, name)
+
 
     def test_tool_dispatch_and_project_metrics(self):
         metrics = project_audit.call_tool("project_metrics", {"project_root": str(self.root)})

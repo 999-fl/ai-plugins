@@ -5,4 +5,16 @@ description: "Run disciplined root-cause analysis for production-like failures."
 
 # Incident Debugging
 
-Capture exact symptoms, scope, start time, environment, recent changes and reproducibility. Separate impact mitigation from root-cause correction. Build a timeline from logs and traces; correlate request IDs; identify the first application-owned failure; test competing hypotheses. Prefer reversible mitigations. Do not delete evidence or run destructive commands. Verify recovery with observable signals and produce cause, contributing factors, remediation, prevention and unknowns.
+Use for outages, failed deployments, data loss, authentication incidents and intermittent faults.
+
+## Workflow
+1. Capture exact symptoms, scope, start time, environment, recent changes and reproduction.
+2. Separate immediate impact mitigation from permanent root-cause correction.
+3. Build a timeline from logs, metrics, traces, deployment events and request IDs.
+4. Find the first application-owned failure; distinguish primary cause from downstream symptoms.
+5. Form competing hypotheses and test them with the smallest safe experiment.
+6. Prefer reversible mitigations. Preserve logs and state; do not delete evidence or run destructive commands.
+7. Verify recovery with observable signals and check for recurrence.
+
+## Output
+Provide impact, timeline, confirmed cause, contributing factors, evidence, mitigation, permanent fix, prevention, owner actions and unknowns. If evidence is insufficient, state the leading hypothesis and the next discriminating test rather than asserting a root cause.

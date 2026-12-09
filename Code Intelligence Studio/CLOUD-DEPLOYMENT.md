@@ -1,42 +1,67 @@
-# Code Intelligence Studio — Cloud deployment
+# Azure for Students deployment
 
-## Recommended: Oracle Cloud Always Free
+This is a **deployment template**, not a live deployment. It targets Azure Container Apps Consumption and deliberately uses scale-to-zero, one replica maximum, no paid add-ons, no Log Analytics workspace, no private registry, and no persistent disk.
 
-Use the one-file Oracle Cloud deployment script from Oracle Cloud Shell. It provisions a VM.Standard.A1.Flex instance within the documented Always Free allowance (2 OCPUs and 12 GB RAM), a 100 GB boot volume, network access, Docker, persistent application storage, DuckDNS updates and Caddy-managed HTTPS.
+## Cost safety
 
-Follow OCI-DEPLOYMENT.md for account setup and the exact launch command. This route avoids Fly.io's usage-billed hosting, but Oracle Always Free is quota-limited, requires card verification, can have regional capacity shortages and may reclaim idle instances. It is not unlimited compute or guaranteed uptime.
+- Keep the Azure for Students spending limit enabled. Never convert the subscription to Pay-As-You-Go.
+- Azure budgets and alerts are notifications, not hard spending caps.
+- Student credit can be consumed by deployed resources. The template cannot guarantee that Azure usage is free; the subscription spending limit is the protection against out-of-pocket overrun.
+- Do not deploy unless the subscription overview confirms the student offer and spending limit.
+- Do not add Azure Files, databases, NAT Gateway, Application Gateway, private endpoints, paid monitoring, or Marketplace resources.
+- If student credit is exhausted, the app may be suspended. This is intentional; do not upgrade the subscription to restore it.
 
-## Previous Fly.io alternative
+## Deploy shape
 
-Deploy-Code-Intelligence-Studio.ps1 remains available for a guided Windows deployment to Fly.io. Fly.io is usage-billed and not guaranteed free.
+`main.bicep` creates only:
+- one Consumption-only Container Apps managed environment;
+- one Container App using a public container image;
+- external HTTPS ingress to port 8080;
+- scale-to-zero (0–1 replicas);
+- app secrets supplied as secure deployment parameters, including the separate OneDrive bootstrap refresh token;
+- a configurable canonical HTTPS origin and an OAuth enablement gate that defaults to false.
 
-## What the cloud edition exposes
+No subscription, resource group, registry, domain, Azure storage account, or billing configuration is created. Durable memory and OAuth state are designed to use the separate OneDrive app folder. Create the resource group inside the correct student subscription before deployment.
 
-- Authenticated Android-first PWA for repository workspaces.
-- Complete registered engineering tool catalogue, including supported file mutation and test/quality execution.
-- Specialist skills discoverable as MCP resources/prompts and authenticated REST endpoints.
-- Bounded GitHub repository import into private persistent workspaces.
-- Optional HTTP MCP endpoint at /mcp, protected by a separate bearer token.
-- Persistent storage for repository snapshots and SQLite memory.
+## Known limitation
 
-The current registry is 80 engineering tools and 45 specialist skills. These are discoverable by a connected MCP client; skill instructions load on demand. The model/client must request the relevant resources and invoke tools. This package does not itself provide a hosted LLM or automatic subagent runtime.
+The app's imported repository workspaces remain under `/data` and are **not durable** across scale-to-zero or replacement. Cloud memory and OAuth state now have an encrypted OneDrive app-folder backend when the separate OneDrive account is configured. The installer must verify Graph access and encrypted read/write before setting `oauthStatePersistent=true`. No Azure persistent disk is created.
 
-## Execution and security
+## Authentication status
 
-This is a private single-owner deployment, not a multi-user SaaS. Authentication, workspace-ID resolution, path validation, bounded repository import and request limits remain enabled.
+The code includes an OAuth 2.1 authorization-code + PKCE server using DCR, resource-bound access tokens, refresh-token rotation and per-tool OAuth metadata. OAuth state is synchronized as an encrypted SQLite file in the OneDrive app folder when the OneDrive identity is configured. The remote MCP endpoint deliberately returns 503 until the installer verifies OneDrive durability and deploys with `oauthStatePersistent=true`. A live ChatGPT OAuth interoperability test is still required.
 
-Cloud tools that modify files or execute configured tests/quality commands run with the cloud service user's permissions. They are not isolated in a disposable sandbox. Imported source code is untrusted: only import repositories you trust, inspect tool arguments before execution, and do not expose the service to other users.
+## Build
 
-SQLite memory is not encrypted by this package. Common secret-like files are skipped during repository import, but output redaction is best-effort and is not a substitute for secret management. Imports are bounded to 50 MB compressed, 100 MB extracted, 5,000 files and 1 MB per file. Large files and common generated/vendor folders are skipped. Imported snapshots do not automatically refresh when GitHub changes.
+The Dockerfile is in `Code Intelligence Studio/`. Publish the image to a public registry such as GitHub Container Registry, then deploy the Bicep template with secure parameter values. Never commit passwords, signing secrets, tokens, or deployment credentials.
 
-## Android and Windows
 
-Open the HTTPS app URL in Chrome on Android and choose Install app or Add to Home screen. On Windows, open the same URL in Edge or Chrome and choose Install app. The PWA shell may be cached, but sign-in, repository operations, analysis and memory require an internet connection.
+## One-run Windows installation
 
-## GitHub repository access
+Run the repository-root `Install-CIS.ps1` from Windows PowerShell. It installs Azure CLI and GitHub CLI from winget if missing, signs in using official device/browser flows, verifies that the selected subscription is Azure for Students with `subscriptionPolicies.spendingLimit=On`, waits for the exact GitHub Actions container build, and makes the GHCR package public.
 
-To list private repositories, create a fine-grained personal access token limited to only the repositories needed, with read-only Metadata and Contents permissions. Enter it only in the connection screen. For public repositories, import by owner and repository name without a token.
+The installer then requests the Microsoft Entra app registration client ID for OneDrive and performs device-code sign-in to the **separate OneDrive account**. The app registration must:
+- support accounts in any organizational directory and personal Microsoft accounts;
+- enable public-client/device-code flows;
+- have delegated Microsoft Graph `Files.ReadWrite.AppFolder` and `User.Read` permissions;
+- require no client secret.
 
-## Optional MCP endpoint
+The installer deploys the app with MCP disabled, sets its canonical HTTPS origin, logs into the PWA, and calls `/api/onedrive/verify`. That verification creates/checks the standard app-folder layout, tests a temporary file write/read/delete, verifies that the encrypted OAuth SQLite database survives a close/reopen cycle, and verifies encrypted memory save/search/delete. Only after all checks pass does it redeploy with `oauthStatePersistent=true` and confirm `/api/health` reports MCP enabled.
 
-The endpoint is https://YOUR-DOMAIN/mcp. It requires an HTTP Bearer token matching MCP_ACCESS_TOKEN. MCP compatibility has not been validated against every client. The Android PWA is the primary user interface and does not require an MCP client.
+The OneDrive bootstrap refresh token is stored as an Azure Container Apps secret. The current rotated token is encrypted with AES-GCM and stored in the OneDrive app folder. The OAuth database and memory database are also AES-GCM encrypted before OneDrive persistence. The encryption key is derived from `APP_SECRET`, which must remain stable. The installer keeps that secret in a DPAPI-protected local state file under the same Windows user profile so reruns do not invalidate stored data.
+
+Microsoft documents a 90-day maximum inactivity window for non-SPA refresh tokens, renewed when a token is used; tokens can also be revoked earlier. The bootstrap token is redeemed on cold start, so an app used at least once within that window can refresh its inactivity window. If the service is unused for more than 90 days or Microsoft revokes the token, rerun the installer and sign in again. [Microsoft Learn](https://learn.microsoft.com/azure/active-directory/develop/refresh-tokens). See [Microsoft's refresh-token documentation](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens). If the DPAPI state file is lost, do not generate a replacement secret over an existing OneDrive data set; recover the original installer state first.
+
+## Deployment parameters
+
+Required Bicep parameters:
+- `containerImage`: public GHCR image, pinned to a commit SHA.
+- `appPassword`: private PWA owner password (secure parameter).
+- `appSecret`: stable random signing/encryption secret (secure parameter).
+- `onedriveClientId`: Microsoft Entra public-client application ID.
+- `onedriveBootstrapRefreshToken`: refresh token from the separate OneDrive account (secure parameter).
+- `environmentName` and `appName`: unique Azure resource names.
+
+Optional parameters:
+- `publicOrigin`: canonical HTTPS origin; initially blank, then set to the generated Container App hostname.
+- `oauthStatePersistent`: defaults to false. Only set true after live OneDrive/OAuth-state/memory persistence verification.

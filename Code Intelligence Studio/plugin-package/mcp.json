@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "code-intelligence-studio": {
+      "type": "streamable-http",
+      "url": "https://YOUR-CIS-HOST/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "cimd"
+            },
+            "baseScopes": [
+              "cis:tools",
+              "offline_access"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

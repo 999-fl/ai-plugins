@@ -1,86 +1,65 @@
-# Windows one-file installer
+# Code Intelligence Studio — Windows cloud installer
 
-The single downloadable installer is **Install-Code-Intelligence-Studio.ps1**. It targets Windows 11 x64 and installs Code Intelligence Studio 0.7.4 plus the official OpenAI Secure MCP Tunnel client.
+The current installer is the repository-root **`Install-CIS.ps1`**. It deploys the remote Code Intelligence Studio service; it does not install a local tunnel or require the Windows PC to stay powered on.
 
-## What it does
+## What it sets up
 
-- Prompts for an existing OpenAI Tunnel ID, runtime API key, and the project folder the MCP server is allowed to inspect.
-- Detects Python 3.11+. If missing, it attempts a per-user Python 3.13 install through Windows Package Manager (winget).
-- Downloads Code Intelligence Studio source from this repository's feat/code-intelligence-cloud-installer branch.
-- Creates an isolated Python virtual environment and installs the package.
-- Downloads the latest official openai/tunnel-client Windows amd64 ZIP. It refuses to extract it unless its SHA-256 digest matches the digest published by the GitHub Releases API.
-- Writes a tunnel-client YAML config referencing env:CONTROL_PLANE_API_KEY. The key itself is never placed in YAML, command arguments, shortcuts or installer/tray logs.
-- Stores the runtime key using Windows DPAPI for the installing user, with a restrictive ACL.
-- Runs tunnel-client doctor before starting the tray controller.
-- Generates the tray controller from code embedded in the installer and adds a Start Menu shortcut and logon startup shortcut.
+- Installs Azure CLI and GitHub CLI from official winget packages if missing.
+- Authenticates to GitHub and the Azure subscription owner through official browser/device-code flows.
+- Refuses to deploy unless the selected Azure for Students subscription reports `spendingLimit=On`.
+- Waits for the exact GitHub Actions build and publishes the container to GitHub Container Registry.
+- Signs into a separate OneDrive account using Microsoft device-code OAuth.
+- Deploys a single-replica Azure Container Apps Consumption service with scale-to-zero.
+- Verifies OneDrive app-folder access, encrypted OAuth-state persistence, encrypted memory persistence and workspace snapshot storage.
+- Enables the remote MCP endpoint only after the OneDrive persistence verification succeeds.
+- Prints the HTTPS MCP endpoint for ChatGPT.
 
-The selected project folder is supplied as CODE_INTELLIGENCE_PROJECT_ROOT. The MCP test runner executes allowlisted test commands as the Windows user in that folder; this is not a sandbox. Select a trusted folder.
+No local MCP tunnel, inbound firewall port, home-PC uptime or local Python environment is required for the hosted service.
 
-## Prerequisites
+## Required OneDrive app registration
 
-- Windows 11 x64.
-- Internet access to GitHub, PyPI and OpenAI Platform tunnel endpoints.
-- An existing OpenAI Secure MCP Tunnel ID.
-- A runtime API key with Tunnels Read + Use permission. Do not supply an admin key.
-- Permission to use winget if Python 3.11+ is not already installed.
+Before running the installer, create a Microsoft Entra app registration that:
+- supports accounts in any organizational directory **and personal Microsoft accounts**;
+- enables public-client/device-code flows;
+- has delegated Microsoft Graph permissions `Files.ReadWrite.AppFolder` and `User.Read`;
+- does not require an app client secret.
 
-The installer does not create an OpenAI tunnel, create API keys, bypass ChatGPT subscription/workspace restrictions, or automatically register a ChatGPT app.
+The installer asks for its Client ID. It then displays a Microsoft device code; sign into the separate OneDrive account that owns the 1 TB storage. This identity does not need to match the Azure subscription owner.
 
-## Run it
+## Run
 
-1. Download Install-Code-Intelligence-Studio.ps1 from the GitHub Actions artifact or repository branch.
-2. In File Explorer, right-click the file and choose Run with PowerShell. Alternatively, from PowerShell run:
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Code-Intelligence-Studio.ps1
-3. Enter the Tunnel ID and runtime key in the masked popup, then choose the source-code folder.
-4. Wait for doctor validation. If it fails, the installer stops before launching the tray controller; check the error and logs\installer.log.
+1. Download `Install-CIS.ps1` from the repository.
+2. Right-click it and choose **Run with PowerShell**.
+3. Complete the GitHub and Azure browser/device-code sign-ins if requested.
+4. Complete the separate OneDrive device-code sign-in.
+5. Enter the OneDrive app registration Client ID and choose a private owner password when prompted.
+6. Wait for the installer to verify storage and display the HTTPS MCP endpoint.
 
-The script does not disable Defender, Smart App Control, the firewall or execution policy globally. An organisation's policy may still prevent unsigned scripts or downloaded binaries from running.
+The script installs and invokes Azure CLI/GitHub CLI itself; users should not need to assemble deployment commands manually.
 
-## Tray controls
+## ChatGPT connection
 
-The notification-area icon provides Start Tunnel, Stop Tunnel, Restart Tunnel, Open Logs, Open Installation Folder and Exit.
+The hosted endpoint is `https://<container-app-hostname>/mcp`. Add it as a custom remote MCP connection in ChatGPT and complete the OAuth authorization page. The service uses OAuth 2.1 authorization-code + PKCE with Dynamic Client Registration; it does not use a fixed bearer token.
 
-The tunnel-client writes its structured log to %LOCALAPPDATA%\CodeIntelligenceStudio\logs\tunnel-client.ndjson. Tray and installer diagnostics are written alongside it. The runtime key is not logged by the installer or tray controller. The tunnel-client's own secret references and log redaction are used.
+The same remote service can be reached from any ChatGPT client surface that supports the user's custom MCP connection. Mobile availability is controlled by ChatGPT's current account, plan and client support. It is not guaranteed by the installer.
 
-Only one local tray-controller instance runs per Windows logon session. Only one active tunnel-client stdio instance should use a given Tunnel ID. Do not start another copy manually with that ID.
+## Cost and availability limits
 
-## Connect ChatGPT
+- Azure Container Apps is configured for Consumption, zero minimum replicas and one maximum replica.
+- The installer checks that the Azure for Students spending limit is enabled and does not upgrade billing or select a paid fallback.
+- Student credit can still be consumed. This is not unlimited free hosting or a 100% uptime guarantee.
+- Scale-to-zero can cause cold starts. If student credit is exhausted, the app may be suspended rather than generating an out-of-pocket charge.
+- The Azure resource group, Container App and managed environment are created in the selected student subscription. No paid database, Azure disk, NAT gateway or monitoring workspace is provisioned.
 
-1. Keep the tray controller running on the Windows PC.
-2. In ChatGPT, open Plugins/Apps → Add custom MCP server (labels vary by interface).
-3. Choose Connection: Tunnel.
-4. Select the tunnel if listed, or enter the same Tunnel ID used during installation.
-5. Complete the ChatGPT-side authentication, risk acknowledgement and workspace permission steps.
-6. Test with a safe read-only tool such as inspect_project.
+## Persistence and reauthentication
 
-OpenAI Platform tunnel permissions and ChatGPT workspace permissions are separate. The runtime principal needs Tunnels Read + Use. The relevant ChatGPT workspace must be associated with the tunnel and permit custom MCP apps. This installer cannot unlock account, plan, workspace-admin or regional service restrictions. Personal Free accounts may not expose custom MCP connection creation; verify the options in your own ChatGPT workspace before relying on this setup.
+Cloud memory, OAuth state and repository workspace snapshots are stored in the OneDrive app-specific folder. SQLite databases and the rotated OneDrive refresh-token state are AES-GCM encrypted using a key derived from `APP_SECRET`. The bootstrap refresh token is stored as an Azure Container Apps secret.
 
-The tunnel is outbound-only. It does not publish the local MCP server or open inbound firewall ports. The Windows PC must remain powered on, connected to the internet, and running the tray controller for ChatGPT to call the tools.
+Microsoft documents a 90-day maximum inactivity window for non-SPA refresh tokens, renewed when used; tokens may be revoked earlier. The bootstrap token is redeemed on cold start. If the service is unused for more than 90 days or Microsoft revokes the token, rerun the installer and sign in again. The installer stores its encryption secret in a DPAPI-protected file under the current Windows user profile. Rerun it as the same Windows user on the same installation; do not delete that state file while OneDrive data exists.
 
-## Credential handling and limitations
+## Current limitations
 
-- The runtime key is encrypted with DPAPI for the current Windows user; another Windows account cannot decrypt it.
-- The tunnel-client receives the key through CONTROL_PLANE_API_KEY in its process environment, never as a command argument.
-- The configuration file contains only the env:CONTROL_PLANE_API_KEY reference.
-- The project root is selected during setup and passed to the MCP server in its environment.
-- Logs can contain local paths and operational information. Review them before sharing.
-- The package uses stdio MCP transport. The tunnel-client forwards requests to this local process.
-- The tray controller uses Windows process-tree termination to avoid leaving its stdio child running.
-
-## Repair, update and removal
-
-Run the installer again to repair/update the source and tunnel-client release. Re-enter the Tunnel ID and runtime key. The installer replaces only its own source, virtual environment, configuration and controller files under %LOCALAPPDATA%\CodeIntelligenceStudio.
-
-To remove it:
-1. Right-click the tray icon and choose Exit.
-2. Delete Code Intelligence Studio Tunnel.lnk from the current user's Startup folder.
-3. Delete the Code Intelligence Studio folder from the current user's Start Menu Programs folder.
-4. Delete %LOCALAPPDATA%\CodeIntelligenceStudio.
-5. Revoke the runtime API key in OpenAI Platform if no longer needed.
-6. Remove the ChatGPT custom MCP app in ChatGPT settings if it should no longer be available.
-
-Removal does not delete the selected project folder.
-
-## Verification and CI
-
-The GitHub Actions workflow parses the PowerShell installer on Windows, runs the existing Python unittest suite, and publishes the one-file installer as an Actions artifact. CI syntax and unit tests do not substitute for a real interactive Windows installation or a live OpenAI Tunnel/ChatGPT call. Those require valid credentials and an enabled ChatGPT workspace.
+- The installer source is present and its PowerShell syntax is checked in CI, but it has not yet been run end-to-end against the owner's real Windows, Azure and OneDrive accounts.
+- Live ChatGPT OAuth interoperability and Android client availability have not yet been verified.
+- The installer still needs explicit `-WhatIf` support and confirmation-gated rollback.
+- If the local DPAPI state file is lost, recover the original `APP_SECRET` before redeploying; generating a new one would make existing encrypted OneDrive state unreadable.

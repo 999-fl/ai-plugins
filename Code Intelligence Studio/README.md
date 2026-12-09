@@ -1,23 +1,39 @@
-# Code Intelligence Studio 0.8.0
+# Code Intelligence Studio 0.9.0
 
-Cloud-first private engineering workspace. The cloud PWA runs on a persistent host so it remains available while your personal devices are offline. The optional local STDIO MCP mode remains available.
+Private engineering workspace for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 114 registered tools and 106 specialist skills, discoverable through MCP. The optional local STDIO MCP mode remains available.
 
-ChatGPT-first engineering intelligence for repository investigation, implementation planning, code review, debugging, testing, security, release readiness and configurable workflows. Includes 80 tools and 45 specialist skills, all discoverable through MCP.
+> **Project handoff:** [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) is the canonical long-form record of the end goal, architecture, implementation status, requirements and remaining work.
 
-## Cloud PWA (0.8.0)
+## Cloud PWA
 
-The cloud edition adds an authenticated Android-first PWA, a remote API exposing the complete registered tool catalogue, bounded GitHub repository snapshot import, persistent storage and an optional HTTP MCP endpoint. It is designed for a private single-owner deployment and does not require a home PC to remain powered on.
+The cloud edition includes an authenticated Android-friendly PWA, remote API, bounded GitHub repository snapshot import, and optional HTTP MCP endpoint. It is designed for a private single-owner deployment.
 
-**Recommended free deployment:** run Deploy-Code-Intelligence-Studio-Oracle.sh from Oracle Cloud Shell. It provisions an Oracle Always Free-eligible ARM VM, persistent Docker volumes, DuckDNS updating, Caddy HTTPS and the application. See OCI-DEPLOYMENT.md. Oracle has limited Always Free capacity and may reclaim idle VMs; this is not unlimited compute or an uptime guarantee. The previous Fly.io Windows installer remains as a usage-billed alternative.
+The Azure for Students deployment template is in `../azure/main.bicep`. It targets Azure Container Apps Consumption with scale-to-zero and no paid add-ons, but it is **not a guarantee of zero Azure usage**. Keep the Azure for Students spending limit enabled and never upgrade to Pay-As-You-Go. Azure student credit can be consumed; the spending limit is the protection against out-of-pocket overrun. See [CLOUD-DEPLOYMENT.md](CLOUD-DEPLOYMENT.md).
 
-The PWA can be installed from Chrome on Android using Install app / Add to Home screen, and is also usable from Windows and any modern browser. ChatGPT's native Android app does not currently support connecting a custom MCP server, so the PWA is the Android user interface; the optional MCP endpoint is for compatible MCP clients.
+The template creates no paid Azure disk. Cloud OAuth state and memory databases are synchronized as AES-GCM-encrypted files in the separate OneDrive app folder. Imported repository workspaces are stored as encrypted snapshots in OneDrive and restored on demand; the active working copy is temporary. Each compressed workspace snapshot is currently limited to 50 MB.
 
-Cloud file-write and test/quality tools execute with the service user's permissions; this is not a disposable sandbox. Only import trusted repositories and review tool arguments. Imported snapshots and SQLite memory remain private to the deployment; SQLite is not encrypted by this package. This is an early single-owner release, not a multi-user SaaS.
+## MCP authentication and ChatGPT support
 
-## AI tool and skill availability
+The remote `/mcp` endpoint now has an OAuth 2.1 authorization-code + PKCE server with DCR, resource-bound short-lived tokens, rotating refresh tokens and per-tool OAuth security metadata. It is **not deployed yet**: MCP access fails closed until the installer confirms that the OAuth database is durable across scale-to-zero and replacement. The OneDrive-backed encrypted storage provider and OAuth-state persistence are implemented in source; the live installer run, Graph account interoperability and ChatGPT connection test remain outstanding. The implementation and installer requirements are documented in [OAUTH-AND-INSTALLER.md](OAUTH-AND-INSTALLER.md).
 
-The current registry contains 80 engineering tools and 45 specialist skills. Tools are exposed through MCP tools/list; skill metadata and full instructions are available through MCP resources/prompts. The model/client is instructed to select relevant skills automatically and load them on demand to avoid overwhelming its context. This package does not itself provide a hosted LLM or a full automatic multi-agent runtime.
+OpenAI requires OAuth 2.1 authorization-code + PKCE S256, protected-resource and authorization-server metadata, resource/audience binding, per-tool `_meta.securitySchemes`, and runtime auth errors carrying `_meta["mcp/www_authenticate"]`. An OAuth access token is still sent in the HTTP Bearer header; the fixed manually configured bearer secret has been removed from the cloud MCP path. The installer verifies discovery, tool listing and the OAuth challenge before reporting the endpoint ready.
 
-## Reasoning and orchestration
+The custom MCP connection must be added through a supported ChatGPT web surface and the OAuth consent completed there. Availability of user-added custom MCP servers inside the ChatGPT Android app has not yet been verified; the separate CIS PWA is Android-friendly. OpenAI's current custom remote MCP requirements and account/surface availability are documented at https://developers.openai.com/plugins/build/auth.
 
-Use adaptive Quick / Standard / Deep / Autonomous modes. Define acceptance criteria, separate evidence from assumptions, trace interfaces and data flow, compare material alternatives, test counterexamples, implement minimal coherent changes, verify with real checks, and perform independent architecture/security/test/release reviews. Use true parallel agents only when the host actually exposes them. Provide concise decision records, evidence, uncertainty and verification—not hidden chain-of-thought.
+## One-run Windows installer
+
+The repository root contains `Install-CIS.ps1`. It installs Azure CLI and GitHub CLI if needed, authenticates through their official browser/device-code flows, checks the Azure for Students spending limit, builds/publishes the public container image, signs into the separate OneDrive account, deploys the Consumption app, verifies encrypted OneDrive persistence and only then enables MCP OAuth. A Microsoft Entra app registration is required for the OneDrive account; it must support personal and work/school accounts and delegated `Files.ReadWrite.AppFolder` plus `User.Read`. The installer asks for its client ID. The script displays the selected OneDrive identity and requires explicit confirmation before using the app-folder data.
+
+The installer preserves its signing/encryption secret in a DPAPI-protected file under the current Windows user profile so reruns do not invalidate existing OneDrive data. Back up the installation recovery state securely; the DPAPI copy is tied to that Windows user and machine.
+
+## Install
+
+Download [Install-CIS.ps1](https://raw.githubusercontent.com/999-fl/ai-plugins/feat/azure-students-zero-cost/Install-CIS.ps1), then run it from PowerShell with `powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-CIS.ps1`. It authenticates through the official Azure/GitHub flows, asks for the OneDrive Entra app client ID and owner password, verifies the student spending limit, and stops on failed checks. It does not create Azure resources until the owner completes the installer prompts.
+
+## Tools and skills
+
+The registry contains 114 engineering tools and 106 specialist skills. Tools are exposed through MCP `tools/list`; skill metadata and full instructions are available through MCP resources/prompts. This package does not itself provide a hosted LLM or claim a full automatic multi-agent runtime.
+
+## Execution and security
+
+Cloud file-write and test/quality tools execute with the service user's permissions; this is not a disposable sandbox. Only import trusted repositories and review tool arguments. The service is single-owner, not multi-user SaaS. Cloud memory is encrypted before OneDrive persistence; local-mode SQLite remains unencrypted.

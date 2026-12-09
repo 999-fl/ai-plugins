@@ -1,0 +1,40 @@
+name: Publish Code Intelligence Studio container
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: cis-container-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Log in to GitHub Container Registry
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+
+      - name: Build and publish immutable and rolling tags
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/code-intelligence-studio
+          TAG: ${{ github.sha }}
+        run: |
+          docker build --pull --tag "$IMAGE:$TAG" --tag "$IMAGE:latest" "Code Intelligence Studio"
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:latest"

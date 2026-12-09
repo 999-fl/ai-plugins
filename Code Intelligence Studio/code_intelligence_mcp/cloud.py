@@ -11,6 +11,7 @@ import base64
 import copy
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -37,6 +38,9 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__
 from . import server as local_server
 from . import skills as skill_registry
+from . import oauth as oauth_server
+from . import onedrive as onedrive_store
+from . import memory as memory_store
 
 APP_NAME = "Code Intelligence Studio"
 SESSION_COOKIE = "cis_session"
@@ -77,16 +81,12 @@ def _workspace_dir() -> Path:
     return path
 
 
-def _config() -> tuple[str, str, str]:
-    return (
-        os.environ.get("APP_PASSWORD", ""),
-        os.environ.get("APP_SECRET", ""),
-        os.environ.get("MCP_ACCESS_TOKEN", ""),
-    )
+def _config() -> tuple[str, str]:
+    return os.environ.get("APP_PASSWORD", ""), os.environ.get("APP_SECRET", "")
 
 
 def _require_ui_config() -> tuple[str, str]:
-    password, secret, _ = _config()
+    password, secret = _config()
     if len(password) < 14 or len(secret) < 32:
         raise HTTPException(
             status_code=503,
@@ -152,14 +152,19 @@ def _require_ui_session(request: FastAPIRequest) -> None:
         raise HTTPException(status_code=401, detail="Sign-in required.")
 
 
-def _require_mcp_bearer(request: FastAPIRequest) -> None:
-    _, _, expected = _config()
-    if len(expected) < 32:
-        raise HTTPException(status_code=503, detail="MCP access is not configured.")
+def _require_mcp_oauth(request: FastAPIRequest) -> None:
+    if not oauth_server.is_ready():
+        raise HTTPException(status_code=503, detail="OAuth is not enabled: durable OAuth state storage has not been verified.")
     supplied = request.headers.get("authorization", "")
     scheme, _, token = supplied.partition(" ")
-    if scheme.lower() != "bearer" or not hmac.compare_digest(token, expected):
-        raise HTTPException(status_code=401, detail="Valid bearer authentication is required.")
+    metadata = os.environ.get("PUBLIC_ORIGIN", "").rstrip("/") + "/.well-known/oauth-protected-resource"
+    challenge = f'Bearer resource_metadata="{metadata}", scope="cis:tools"'
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(status_code=401, detail="OAuth access token is required.", headers={"WWW-Authenticate": challenge})
+    try:
+        oauth_server.verify_access_token(token)
+    except HTTPException:
+        raise HTTPException(status_code=401, detail="OAuth access token is invalid or expired.", headers={"WWW-Authenticate": challenge})
 
 
 def _check_same_origin(request: FastAPIRequest) -> None:
@@ -176,6 +181,70 @@ def _check_same_origin(request: FastAPIRequest) -> None:
         raise HTTPException(status_code=403, detail="Cross-origin request rejected.")
 
 
+def _onedrive_configured() -> bool:
+    return bool(os.environ.get("ONEDRIVE_CLIENT_ID") and os.environ.get("ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN"))
+
+
+def _persist_workspace(workspace_id: str, folder: Path, metadata: dict[str, Any]) -> None:
+    if not _onedrive_configured():
+        return
+    store = onedrive_store._client()
+    store.ensure_folder(f"projects/{workspace_id}")
+    archive_buffer = io.BytesIO()
+    with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for item in sorted(folder.rglob("*")):
+            if item.is_symlink():
+                raise HTTPException(status_code=400, detail="Workspace contains a symlink and cannot be persisted.")
+            if not item.is_file():
+                continue
+            relative = item.relative_to(folder).as_posix()
+            archive.write(item, "workspace/" + relative)
+            if archive_buffer.tell() > MAX_ARCHIVE_BYTES:
+                raise HTTPException(status_code=413, detail="Compressed workspace exceeds the 50 MB OneDrive import limit.")
+    archive_bytes = archive_buffer.getvalue()
+    if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+        raise HTTPException(status_code=413, detail="Compressed workspace exceeds the 50 MB OneDrive import limit.")
+    encrypted_archive = store.encrypt_blob(archive_bytes, "workspace-snapshot-v1")
+    if len(encrypted_archive) > MAX_ARCHIVE_BYTES:
+        raise HTTPException(status_code=413, detail="Encrypted workspace snapshot exceeds the 50 MB OneDrive limit.")
+    store.write_file(f"projects/{workspace_id}/workspace.zip.enc", encrypted_archive)
+    metadata_bytes = json.dumps(metadata, separators=(",", ":")).encode("utf-8")
+    store.write_file(f"projects/{workspace_id}/metadata.json.enc",
+                     store.encrypt_blob(metadata_bytes, "workspace-metadata-v1"))
+
+
+def _restore_workspace(workspace_id: str, base: Path) -> Path:
+    if not _onedrive_configured():
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+    store = onedrive_store._client()
+    try:
+        metadata_encrypted = store.read_file(f"projects/{workspace_id}/metadata.json.enc")
+        archive_encrypted = store.read_file(f"projects/{workspace_id}/workspace.zip.enc")
+        metadata = json.loads(store.decrypt_blob(metadata_encrypted, "workspace-metadata-v1").decode("utf-8"))
+        archive = store.decrypt_blob(archive_encrypted, "workspace-snapshot-v1")
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=404, detail="Workspace snapshot is unavailable or invalid.") from exc
+    if not isinstance(metadata, dict) or metadata.get("workspace_id") != workspace_id:
+        raise HTTPException(status_code=404, detail="Workspace metadata does not match its identifier.")
+    stage = base / (workspace_id + ".restore")
+    final = base / workspace_id
+    if stage.is_symlink() or final.is_symlink():
+        raise HTTPException(status_code=404, detail="Workspace path is not valid.")
+    shutil.rmtree(stage, ignore_errors=True)
+    try:
+        safe_extract_zip(io.BytesIO(archive), stage)
+        repo = stage / "repo"
+        if not repo.is_dir() or not (stage / "metadata.json").is_file():
+            raise HTTPException(status_code=400, detail="OneDrive workspace archive is incomplete.")
+        (stage / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        (stage / "metadata.json").chmod(0o600)
+        stage.rename(final)
+    except Exception:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    return final / "repo"
+
+
 def _workspace_path(workspace_id: str) -> Path:
     if not isinstance(workspace_id, str) or not re.fullmatch(r"[0-9a-f]{32}", workspace_id):
         raise HTTPException(status_code=404, detail="Workspace not found.")
@@ -183,8 +252,10 @@ def _workspace_path(workspace_id: str) -> Path:
     candidate = base / workspace_id
     if candidate.is_symlink():
         raise HTTPException(status_code=404, detail="Workspace not found.")
+    if not candidate.is_dir():
+        return _restore_workspace(workspace_id, base)
     folder = candidate.resolve()
-    if not folder.is_relative_to(base) or not folder.is_dir():
+    if not folder.is_relative_to(base):
         raise HTTPException(status_code=404, detail="Workspace not found.")
     metadata_path = folder / "metadata.json"
     repo_path = folder / "repo"
@@ -194,6 +265,7 @@ def _workspace_path(workspace_id: str) -> Path:
 
 
 def _workspace_metadata(workspace_id: str) -> dict[str, Any]:
+    _workspace_path(workspace_id)
     folder = _workspace_dir() / workspace_id
     try:
         data = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
@@ -203,17 +275,30 @@ def _workspace_metadata(workspace_id: str) -> dict[str, Any]:
 
 
 def list_workspaces() -> list[dict[str, Any]]:
-    results: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
     for folder in sorted(_workspace_dir().iterdir()):
         if not folder.is_dir() or folder.is_symlink() or not re.fullmatch(r"[0-9a-f]{32}", folder.name):
             continue
         try:
             item = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-            if (folder / "repo").is_dir():
-                results.append(item)
+            if (folder / "repo").is_dir() and item.get("workspace_id") == folder.name:
+                by_id[folder.name] = item
         except (OSError, ValueError, TypeError):
             continue
-    return sorted(results, key=lambda row: row.get("created_at", ""), reverse=True)
+    if _onedrive_configured():
+        remote = onedrive_store._client().list_folder("projects")
+        for entry in remote["items"]:
+            workspace_id = entry.get("name", "")
+            if not entry.get("is_folder") or not re.fullmatch(r"[0-9a-f]{32}", workspace_id) or workspace_id in by_id:
+                continue
+            try:
+                encrypted = onedrive_store._client().read_file(f"projects/{workspace_id}/metadata.json.enc")
+                item = json.loads(onedrive_store._client().decrypt_blob(encrypted, "workspace-metadata-v1").decode("utf-8"))
+                if isinstance(item, dict) and item.get("workspace_id") == workspace_id:
+                    by_id[workspace_id] = item
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                continue
+    return sorted(by_id.values(), key=lambda row: row.get("created_at", ""), reverse=True)
 
 
 class _GitHubRedirectHandler(HTTPRedirectHandler):
@@ -423,9 +508,11 @@ def import_github_repository(owner: str, repo: str, ref: str | None, token: str 
         (stage / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         (stage / "metadata.json").chmod(0o600)
         stage.rename(final)
+        _persist_workspace(workspace_id, final, metadata)
         return metadata
     except Exception:
         shutil.rmtree(stage, ignore_errors=True)
+        shutil.rmtree(final, ignore_errors=True)
         raise
     finally:
         archive.close()
@@ -447,6 +534,7 @@ def _remote_tool_definitions() -> list[dict[str, Any]]:
             if "workspace_id" not in required:
                 required.append("workspace_id")
             schema["required"] = required
+        item["_meta"] = {"securitySchemes": [{"type": "oauth2", "scopes": ["cis:tools"]}]}
         results.append(item)
     return sorted(results, key=lambda tool: tool.get("name", ""))
 
@@ -544,6 +632,7 @@ def _mcp_handle(message: dict[str, Any]) -> dict[str, Any] | None:
 
 
 app = FastAPI(title=APP_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(oauth_server.router)
 
 
 @app.middleware("http")
@@ -570,12 +659,13 @@ async def security_headers(request: FastAPIRequest, call_next):
 
 @app.get("/api/health")
 async def health():
-    password, secret, mcp_token = _config()
+    password, secret = _config()
     return {
         "status": "ok",
         "version": __version__,
         "configured": len(password) >= 14 and len(secret) >= 32,
-        "mcp_enabled": len(mcp_token) >= 32,
+        "mcp_enabled": oauth_server.is_ready(),
+        "oauth": {"ready": oauth_server.is_ready(), "persistent_state_confirmed": oauth_server.is_ready()},
     }
 
 
@@ -648,6 +738,69 @@ async def add_workspace(request: FastAPIRequest):
     )
 
 
+@app.get("/api/onedrive/status")
+async def onedrive_status(request: FastAPIRequest):
+    _require_ui_session(request)
+    return await run_in_threadpool(onedrive_store.onedrive_status)
+
+
+@app.post("/api/onedrive/verify")
+async def onedrive_verify(request: FastAPIRequest):
+    _require_ui_session(request)
+    _check_same_origin(request)
+
+    def verify_storage() -> dict[str, Any]:
+        store = onedrive_store._client()
+        status = store.status()
+        structure = store.ensure_structure()
+        marker_path = "system/verify-" + secrets.token_urlsafe(12) + ".json"
+        marker = secrets.token_urlsafe(32).encode("utf-8")
+        try:
+            store.write_file(marker_path, marker, create_only=True)
+            if not hmac.compare_digest(store.read_file(marker_path), marker):
+                raise HTTPException(status_code=503, detail="OneDrive encrypted storage round-trip failed.")
+        finally:
+            try:
+                store.delete_file(marker_path)
+            except ValueError:
+                pass
+
+        check_id = uuid.uuid4().hex
+        with closing(oauth_server._connect()) as database:
+            database.execute("CREATE TABLE IF NOT EXISTS cis_storage_verification (id TEXT PRIMARY KEY, checked_at INTEGER NOT NULL)")
+            database.execute("INSERT INTO cis_storage_verification VALUES (?, ?)", (check_id, int(time.time())))
+        with closing(oauth_server._connect()) as database:
+            found = database.execute("SELECT id FROM cis_storage_verification WHERE id = ?", (check_id,)).fetchone()
+            if found is None:
+                raise HTTPException(status_code=503, detail="Encrypted OAuth state did not survive a OneDrive database reopen.")
+            database.execute("DELETE FROM cis_storage_verification WHERE id = ?", (check_id,))
+
+        project = "cis-storage-verification"
+        saved = memory_store.MemoryStore().save(
+            "Temporary CIS OneDrive storage verification record.",
+            category="handover", project=project, importance=1, source="installer verification",
+        )
+        found_memory = memory_store.MemoryStore().search("temporary CIS OneDrive storage verification", project=project)
+        if not any(item["memory_id"] == saved["memory_id"] for item in found_memory["memories"]):
+            raise HTTPException(status_code=503, detail="Encrypted OneDrive memory did not survive a database reopen.")
+        memory_store.MemoryStore().delete(saved["memory_id"])
+        memory_stats = memory_store.MemoryStore().stats()
+        if not memory_stats.get("encrypted"):
+            raise HTTPException(status_code=503, detail="Memory database is not using encrypted OneDrive persistence.")
+
+        return {
+            "verified": True,
+            "account": status["account"],
+            "app_folder": structure["folder"],
+            "folders_created": structure["created"],
+            "oauth_database": "encrypted OneDrive SQLite round-trip passed",
+            "memory_database": "encrypted OneDrive SQLite round-trip passed",
+            "temporary_file": "written, read and deleted",
+        }
+
+    return await run_in_threadpool(verify_storage)
+
+
 @app.get("/api/tools")
 async def tools(request: FastAPIRequest):
     _require_ui_session(request)
@@ -686,7 +839,6 @@ async def tool_call(request: FastAPIRequest):
 
 @app.post("/mcp")
 async def mcp_endpoint(request: FastAPIRequest):
-    _require_mcp_bearer(request)
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "application/json":
         raise HTTPException(status_code=415, detail="MCP requests must use application/json.")
@@ -699,6 +851,25 @@ async def mcp_endpoint(request: FastAPIRequest):
         raise HTTPException(status_code=400, detail="Invalid JSON-RPC request.")
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
         raise HTTPException(status_code=400, detail="Expected one JSON-RPC 2.0 message.")
+
+    # Discovery and static skill resources are public. Every actual tool invocation
+    # requires OAuth; the result metadata triggers ChatGPT's per-tool linking UI.
+    if message.get("method") == "tools/call":
+        try:
+            _require_mcp_oauth(request)
+        except HTTPException as exc:
+            if exc.status_code != 401:
+                raise
+            metadata = os.environ.get("PUBLIC_ORIGIN", "").rstrip("/") + "/.well-known/oauth-protected-resource"
+            description = "OAuth access token is required." if "required" in str(exc.detail) else "OAuth access token is invalid or expired."
+            challenge = f'Bearer resource_metadata="{metadata}", scope="cis:tools", error="invalid_token", error_description="{description}"'
+            result = {
+                "content": [{"type": "text", "text": "Authentication required: " + description}],
+                "_meta": {"mcp/www_authenticate": [challenge]},
+                "isError": True,
+            }
+            return JSONResponse(_jsonrpc_reply(message.get("id"), result=result))
+
     response = await run_in_threadpool(_mcp_handle, message)
     if response is None:
         return Response(status_code=202)

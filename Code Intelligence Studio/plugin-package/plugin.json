@@ -1,0 +1,44 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "code-intelligence-studio",
+  "version": "0.9.0",
+  "description": "Remote engineering intelligence for ChatGPT: repository analysis, debugging, secure implementation and persistent project workflows.",
+  "author": {
+    "name": "999-fl"
+  },
+  "homepage": "https://github.com/999-fl/ai-plugins",
+  "repository": "https://github.com/999-fl/ai-plugins",
+  "keywords": [
+    "software-engineering",
+    "code-intelligence",
+    "debugging",
+    "architecture",
+    "security",
+    "testing",
+    "MCP"
+  ],
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/cis-onboarding/SKILL.md",
+      "interface": {
+        "displayName": "Code Intelligence Studio",
+        "shortDescription": "Engineering intelligence for ChatGPT",
+        "longDescription": "114 remote MCP tools and 106 specialist engineering skills for repository intelligence, architecture, implementation, debugging, security, testing, performance, releases and persistent project memory. ChatGPT remains the reasoning interface; CIS supplies specialist tools and workflows.",
+        "developerName": "999-fl",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://github.com/999-fl/ai-plugins",
+        "privacyPolicyURL": "https://github.com/999-fl/ai-plugins/blob/feat/azure-students-zero-cost/Code%20Intelligence%20Studio/PRIVACY.md",
+        "termsOfServiceURL": "https://github.com/999-fl/ai-plugins/blob/feat/azure-students-zero-cost/Code%20Intelligence%20Studio/TERMS.md",
+        "defaultPrompt": [
+          "Use Code Intelligence Studio to inspect this repository, map its architecture and identify implementation risks.",
+          "Use Code Intelligence Studio to debug, implement, test and independently verify this software change."
+        ],
+        "brandColor": "#0D1117"
+      }
+    }
+  }
+}

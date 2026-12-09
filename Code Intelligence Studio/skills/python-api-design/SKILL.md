@@ -1,30 +1,27 @@
 ---
 name: python-api-design
-description: "Review function signatures, typing, exceptions, mutability, import boundaries and public exports. Prefer explicit contracts and stable return types. Avoid surprising side effects and broad exception swallowing. Add focused tests for invalid inputs and backwards compatibility."
+description: "Design Python APIs with explicit contracts, typing, error semantics and stable extension points."
 ---
 
-# Python API design
+# Python Api Design
 
-## When to use
-Use this specialist workflow when a task materially involves python api design. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Design Python APIs with explicit contracts, typing, error semantics and stable extension points.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Inspect public functions/classes, annotations, defaults, exceptions, context managers, async behavior, serialization, compatibility promises and call sites.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Prefer keyword-only options for extensible APIs, precise protocols/types, immutable defaults, explicit ownership/cleanup and domain-specific exceptions. Check sync/async consistency, iterator exhaustion, cancellation and import side effects.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Test public examples, type-check representative callers, exercise invalid inputs, default behavior, resource cleanup, subclass/protocol compatibility and supported Python versions.
+
+## Deliverables
+Deliver API surface diff, migration notes, typing evidence and tests. Avoid exposing internal mutable objects or changing exceptions/defaults without assessing callers.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

@@ -60,6 +60,32 @@ class OneDriveProviderTests(unittest.TestCase):
             self.assertEqual(restored.execute("SELECT value FROM sample").fetchone()[0], "durable")
             restored.close()
 
+    def test_cold_start_bootstraps_then_uses_rotated_refresh_token(self):
+        from unittest.mock import Mock, call
+        import threading
+        import time
+
+        store = object.__new__(onedrive.OneDriveAppFolder)
+        store._token_lock = threading.Lock()
+        store._access_token = ""
+        store._access_expiry = 0
+        store._refresh_token = ""
+        store.bootstrap = "bootstrap"
+        store._refresh = Mock(side_effect=[
+            {"access_token": "bootstrap-access", "refresh_token": "bootstrap-rotated", "expires_in": 3600},
+            {"access_token": "saved-access", "refresh_token": "saved-rotated", "expires_in": 3600},
+            {"access_token": "next-access", "refresh_token": "next-rotated", "expires_in": 3600},
+        ])
+        store._load_saved_refresh = Mock(return_value="saved-refresh")
+        store._save_refresh = Mock()
+
+        first = store.access_token()
+        second = store.access_token(force_refresh=True)
+        self.assertEqual(first, "saved-access")
+        self.assertEqual(second, "next-access")
+        self.assertEqual(store._refresh.call_args_list, [call("bootstrap"), call("saved-refresh"), call("saved-rotated")])
+        self.assertEqual(store._refresh_token, "next-rotated")
+
     def test_missing_credentials_fail_closed(self):
         from unittest.mock import patch
         with patch.dict("os.environ", {}, clear=True), self.assertRaises(onedrive.OneDriveError):

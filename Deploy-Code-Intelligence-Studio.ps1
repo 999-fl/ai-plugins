@@ -118,7 +118,7 @@ try {
 
     $flyConfig = Join-Path $packageRoot "fly.toml"
     $configText = [IO.File]::ReadAllText($flyConfig)
-    $configText = [regex]::Replace($configText, '(?m)^app\s*=\s*"[^"]+"', ('app = "' + $AppName + '"'), 1)
+    $configText = [regex]::Replace($configText, '(?m)^app\s*=\s*"[^"]+"', ('app = "' + $AppName + '"'))
     [IO.File]::WriteAllText($flyConfig, $configText, (New-Object System.Text.UTF8Encoding($false)))
 
     Write-Step "Checking Fly account and creating the app if needed"

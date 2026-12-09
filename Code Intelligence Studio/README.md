@@ -14,11 +14,11 @@ The template creates no paid Azure disk. Cloud OAuth state and memory databases 
 
 ## MCP authentication and ChatGPT support
 
-The remote `/mcp` endpoint now has an OAuth 2.1 authorization-code + PKCE server with DCR, resource-bound short-lived tokens, rotating refresh tokens and per-tool OAuth security metadata. It is **not deployment-ready yet**: MCP access fails closed until the OAuth database is confirmed durable across scale-to-zero/replacement. The OneDrive-backed encrypted storage provider and OAuth-state persistence are implemented in source; the live installer run, Graph account interoperability and ChatGPT connection test remain outstanding. The implementation and installer requirements are documented in [OAUTH-AND-INSTALLER.md](OAUTH-AND-INSTALLER.md).
+The remote `/mcp` endpoint now has an OAuth 2.1 authorization-code + PKCE server with DCR, resource-bound short-lived tokens, rotating refresh tokens and per-tool OAuth security metadata. It is **not deployed yet**: MCP access fails closed until the installer confirms that the OAuth database is durable across scale-to-zero and replacement. The OneDrive-backed encrypted storage provider and OAuth-state persistence are implemented in source; the live installer run, Graph account interoperability and ChatGPT connection test remain outstanding. The implementation and installer requirements are documented in [OAUTH-AND-INSTALLER.md](OAUTH-AND-INSTALLER.md).
 
 OpenAI requires OAuth 2.1 authorization-code + PKCE S256, protected-resource and authorization-server metadata, resource/audience binding, per-tool `_meta.securitySchemes`, and runtime auth errors carrying `_meta["mcp/www_authenticate"]`. An OAuth access token is still sent in the HTTP Bearer header; the fixed manually configured bearer secret has been removed from the cloud MCP path. The installer verifies discovery, tool listing and the OAuth challenge before reporting the endpoint ready.
 
-OpenAI's current custom remote MCP requirements and account/surface availability are documented at https://developers.openai.com/plugins/build/auth.
+The custom MCP connection must be added through a supported ChatGPT web surface and the OAuth consent completed there. Availability of user-added custom MCP servers inside the ChatGPT Android app has not yet been verified; the separate CIS PWA is Android-friendly. OpenAI's current custom remote MCP requirements and account/surface availability are documented at https://developers.openai.com/plugins/build/auth.
 
 ## One-run Windows installer
 
@@ -28,7 +28,7 @@ The installer preserves its signing/encryption secret in a DPAPI-protected file 
 
 ## Install
 
-Download [Install-CIS.ps1](https://raw.githubusercontent.com/999-fl/ai-plugins/feat/azure-students-zero-cost/Install-CIS.ps1), then run it from PowerShell with `powershell -NoProfile -ExecutionPolicy Bypass -File .\\Install-CIS.ps1`. It authenticates through the official Azure/GitHub flows, asks for the OneDrive Entra app client ID and owner password, verifies the student spending limit, and stops on failed checks. It does not create Azure resources until the owner completes the installer prompts.
+Download [Install-CIS.ps1](https://raw.githubusercontent.com/999-fl/ai-plugins/feat/azure-students-zero-cost/Install-CIS.ps1), then run it from PowerShell with `powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-CIS.ps1`. It authenticates through the official Azure/GitHub flows, asks for the OneDrive Entra app client ID and owner password, verifies the student spending limit, and stops on failed checks. It does not create Azure resources until the owner completes the installer prompts.
 
 ## Tools and skills
 

@@ -1,30 +1,27 @@
 ---
 name: package-publishing-engineering
-description: "Verify package metadata, included files, entry points, dependency extras, version consistency and clean-install behavior. Build artifacts from a clean checkout and inspect their contents. Avoid publishing secrets, tests-only assets or machine-specific files."
+description: "Publish packages with reproducible builds, trusted provenance, correct metadata and safe release channels."
 ---
 
-# Package publishing engineering
+# Package Publishing Engineering
 
-## When to use
-Use this specialist workflow when a task materially involves package publishing engineering. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Publish packages with reproducible builds, trusted provenance, correct metadata and safe release channels.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Inspect package manifests, versioning, build scripts, included files, dependency declarations, signing, registry permissions, release tags and artifact retention.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Check accidental secrets/test files, package-data inclusion, name squatting risk, immutable versions, provenance attestations, trusted publishing/OIDC and rollback/deprecation process.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Build from a clean checkout, inspect archive contents, install into a clean environment, verify import/CLI entry points, compare source SHA and ensure publication only follows required CI.
+
+## Deliverables
+Deliver artifact inventory, package hash, provenance/source commit, registry permission model and install smoke-test results. Never publish from an unreviewed or untested working tree.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

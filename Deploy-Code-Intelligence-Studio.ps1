@@ -14,6 +14,98 @@ $AppSecret = $null
 $McpToken = $null
 
 function Write-Step([string]$Message) { Write-Host ([Environment]::NewLine + "==> " + $Message) -ForegroundColor Cyan }
+
+function Show-InputDialog([string]$Title, [string]$Prompt, [bool]$Secret = $false, [string]$Default = "") {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = $Title
+    $form.Size = New-Object System.Drawing.Size(560, 190)
+    $form.StartPosition = "CenterScreen"
+    $form.FormBorderStyle = "FixedDialog"
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.TopMost = $true
+
+    $label = New-Object System.Windows.Forms.Label
+    $label.Text = $Prompt
+    $label.Location = New-Object System.Drawing.Point(14, 14)
+    $label.Size = New-Object System.Drawing.Size(515, 42)
+    $form.Controls.Add($label)
+
+    $textBox = New-Object System.Windows.Forms.TextBox
+    $textBox.Location = New-Object System.Drawing.Point(14, 62)
+    $textBox.Size = New-Object System.Drawing.Size(515, 25)
+    $textBox.Text = $Default
+    $textBox.UseSystemPasswordChar = $Secret
+    $form.Controls.Add($textBox)
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = "Continue"
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $ok.Location = New-Object System.Drawing.Point(350, 105)
+    $ok.Size = New-Object System.Drawing.Size(85, 30)
+    $form.Controls.Add($ok)
+
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = "Cancel"
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $cancel.Location = New-Object System.Drawing.Point(444, 105)
+    $cancel.Size = New-Object System.Drawing.Size(85, 30)
+    $form.Controls.Add($cancel)
+
+    $form.AcceptButton = $ok
+    $form.CancelButton = $cancel
+    $form.Add_Shown({ $textBox.Select(); $textBox.Focus() })
+    try {
+        if ($form.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            $value = $textBox.Text
+            $textBox.Clear()
+            return $value
+        }
+        return $null
+    } finally {
+        $textBox.Clear()
+        $form.Dispose()
+    }
+}
+
+function Show-ResultDialog([string]$Message) {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = "Code Intelligence Studio — Installation complete"
+    $form.Size = New-Object System.Drawing.Size(700, 430)
+    $form.StartPosition = "CenterScreen"
+    $form.TopMost = $true
+
+    $box = New-Object System.Windows.Forms.TextBox
+    $box.Multiline = $true
+    $box.ReadOnly = $true
+    $box.ScrollBars = "Vertical"
+    $box.Location = New-Object System.Drawing.Point(12, 12)
+    $box.Size = New-Object System.Drawing.Size(660, 320)
+    $box.Font = New-Object System.Drawing.Font("Consolas", 10)
+    $box.Text = $Message
+    $form.Controls.Add($box)
+
+    $copy = New-Object System.Windows.Forms.Button
+    $copy.Text = "Copy details"
+    $copy.Location = New-Object System.Drawing.Point(470, 345)
+    $copy.Size = New-Object System.Drawing.Size(95, 30)
+    $copy.Add_Click({ [System.Windows.Forms.Clipboard]::SetText($box.Text) })
+    $form.Controls.Add($copy)
+
+    $close = New-Object System.Windows.Forms.Button
+    $close.Text = "Close"
+    $close.Location = New-Object System.Drawing.Point(577, 345)
+    $close.Size = New-Object System.Drawing.Size(95, 30)
+    $close.Add_Click({ $form.Close() })
+    $form.Controls.Add($close)
+    [void]$form.ShowDialog()
+    $form.Dispose()
+}
+
 function New-RandomToken([int]$Bytes = 32) {
     $buffer = New-Object byte[] $Bytes
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -68,26 +160,30 @@ try {
     Write-Host "Creates a private, always-online cloud app. Your PC is only used for setup."
     Write-Host "Fly.io hosting is paid usage; check current pricing before continuing."
     Write-Host "This script creates an app and a persistent 1 GB volume in your Fly account."
-    $continue = Read-Host "Continue? Type YES"
-    if ($continue -cne "YES") { return }
+    Add-Type -AssemblyName System.Windows.Forms
+    $continue = [System.Windows.Forms.MessageBox]::Show("This will create or update a Fly.io app and persistent 1 GB volume. Hosting is usage-billed. Continue?", "Code Intelligence Studio cloud setup", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
+    if ($continue -ne [System.Windows.Forms.DialogResult]::Yes) { return }
 
-    if (-not $AppName) { $AppName = Read-Required "Choose a unique Fly app name (lowercase letters, numbers and hyphens)" }
+    if (-not $AppName) { $AppName = Show-InputDialog -Title "Fly app name" -Prompt "Choose a globally unique app name. Use lowercase letters, numbers and hyphens." }
+    if ($null -eq $AppName) { return }
+    $AppName = $AppName.Trim()
     $AppName = $AppName.ToLowerInvariant()
     if ($AppName.Length -lt 3 -or $AppName.Length -gt 63 -or $AppName -notmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$') {
         throw "App name must be 3-63 characters, lowercase letters/numbers, with single hyphens between segments."
     }
-    if (-not $Organization) { $Organization = Read-Required "Fly organization slug (run fly orgs list if unsure)" "personal" }
+    if (-not $Organization) { $Organization = Show-InputDialog -Title "Fly organization" -Prompt "Enter your Fly organization slug (run fly orgs list if unsure)." -Default "personal" }
+    if ($null -eq $Organization) { return }
+    $Organization = $Organization.Trim()
     if ($Region -notmatch '^[a-z0-9]{3}$') { throw "Region must be a Fly region code such as lhr." }
 
-    $secureFlyToken = Read-Host "Paste a Fly.io organization access token (masked)" -AsSecureString
-    $FlyToken = Convert-SecureStringToPlain $secureFlyToken
-    $secureFlyToken.Dispose()
+    $FlyToken = Show-InputDialog -Title "Fly.io access token" -Prompt "Paste an organization-scoped token allowed to create apps and volumes. Input is masked." -Secret $true
+    if ($null -eq $FlyToken) { return }
+    $FlyToken = $FlyToken.Trim()
     if ($FlyToken.Length -lt 20) { throw "Fly access token looks incomplete." }
     $env:FLY_API_TOKEN = $FlyToken
 
-    $securePassword = Read-Host "Set the web-app sign-in password (14+ URL-safe characters; masked)" -AsSecureString
-    $AppPassword = Convert-SecureStringToPlain $securePassword
-    $securePassword.Dispose()
+    $AppPassword = Show-InputDialog -Title "Web app password" -Prompt "Set a sign-in password (14+ characters; letters, numbers, dot, underscore, tilde and hyphen only). Input is masked." -Secret $true
+    if ($null -eq $AppPassword) { return }
     if ($AppPassword.Length -lt 14 -or $AppPassword -notmatch '^[A-Za-z0-9._~-]+$') {
         throw "Password must be at least 14 characters and use only letters, numbers, dot, underscore, tilde or hyphen."
     }
@@ -174,6 +270,8 @@ try {
     Write-Host "Windows: open the same URL in Edge or Chrome and choose Install app."
     Write-Host "The cloud service remains online when this PC is off. Keep the Fly volume; deleting it deletes workspace data."
     Write-Host "Fly account usage is billable according to your plan and resource usage."
+    $resultText = "Web app: $serviceUrl`r`nSign-in password: $AppPassword`r`nMCP bearer token: $McpToken`r`n`r`nAndroid: open the URL in Chrome and choose Install app / Add to Home screen.`r`nWindows: open the URL in Edge or Chrome and choose Install app.`r`n`r`nSave the credentials in a password manager. The MCP token grants access to your engineering tools."
+    Show-ResultDialog -Message $resultText
 }
 catch {
     Write-Error $_

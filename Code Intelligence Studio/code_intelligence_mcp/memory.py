@@ -139,7 +139,7 @@ class MemoryStore:
         )
         if use_onedrive:
             from .onedrive import _client
-            connection = _client().open_sqlite("memory/memory.sqlite3", path, "memory-database-v1", timeout=5)
+            connection = _client().open_sqlite("memory/memory.sqlite3.enc", path, "memory-database-v1", timeout=5)
         else:
             connection = sqlite3.connect(path, timeout=5)
         connection.row_factory = sqlite3.Row

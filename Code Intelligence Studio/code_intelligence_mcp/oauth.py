@@ -422,10 +422,21 @@ async def authorize_submit(request: Request):
     request_id, csrf = body.get("request_id", ""), body.get("csrf", "")
     with closing(_connect()) as db:
         pending = db.execute("SELECT * FROM oauth_requests WHERE request_id = ?", (request_id,)).fetchone()
-        if pending is None or int(pending["expires_at"]) < int(time.time()):
+        if pending is None:
             return _oauth_error("invalid_request", "Authorization request expired or was already used.")
+        if int(pending["expires_at"]) < int(time.time()):
+            db.execute("DELETE FROM oauth_requests WHERE request_id = ?", (request_id,))
+            params = {"error": "invalid_request", "error_description": "Authorization request expired.",
+                      "state": pending["state"], "iss": _origin()}
+            callback = pending["redirect_uri"]
+            return RedirectResponse(callback + ("&" if "?" in callback else "?") + urlencode(params), status_code=302,
+                                     headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
         if not hmac.compare_digest(pending["csrf_hash"], _hash(csrf)):
-            return _oauth_error("invalid_request", "Authorization form validation failed.")
+            params = {"error": "invalid_request", "error_description": "Authorization form validation failed.",
+                      "state": pending["state"], "iss": _origin()}
+            callback = pending["redirect_uri"]
+            return RedirectResponse(callback + ("&" if "?" in callback else "?") + urlencode(params), status_code=302,
+                                     headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
         db.execute("DELETE FROM oauth_requests WHERE request_id = ?", (request_id,))
     issuer = _origin()
     redirect_uri = pending["redirect_uri"]

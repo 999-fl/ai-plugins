@@ -352,7 +352,7 @@ def check_code_secrets(code: str, filename: str = "<input>") -> dict[str, Any]:
 def run_tests(command: str, timeout_seconds: int = 60, project_root: str | None = None) -> dict[str, Any]:
     configured = project_root or os.environ.get("CODE_INTELLIGENCE_PROJECT_ROOT")
     if not configured:
-        raise ValueError("run_tests requires project_root or CODE_INTELLIGENCE_PROJECT_ROOT.")
+        raise ValueError("run_tests requires CODE_INTELLIGENCE_PROJECT_ROOT or an explicit project_root.")
     root = _root(configured)
     # This is intentionally a small runner allowlist, not a shell. Test code is still arbitrary code.
     argv = shlex.split(command)

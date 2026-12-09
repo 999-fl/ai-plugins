@@ -28,7 +28,7 @@ The app currently stores repository snapshots and SQLite memory under `/data`. T
 
 ## Authentication status
 
-The current remote MCP endpoint uses a private bearer token. It is **not yet ChatGPT OAuth**. Do not register it in ChatGPT as an OAuth server until the OAuth implementation and live interoperability tests are complete.
+The code now includes an OAuth 2.1 authorization-code + PKCE server using DCR, resource-bound access tokens, refresh-token rotation and per-tool OAuth metadata. The remote MCP endpoint deliberately returns 503 until durable OAuth state storage is configured and explicitly verified. The current Azure template does not provide that durable storage, so do not deploy or connect it yet. A live ChatGPT OAuth interoperability test is still required.
 
 ## Build
 

@@ -32,7 +32,7 @@ Fly.io is the initial deployment target because it can run a persistent containe
    - APP_SECRET: a random secret of at least 32 characters, used to sign session cookies.
    - MCP_ACCESS_TOKEN: a separate random bearer token of at least 32 characters. This is only needed when using the optional MCP endpoint.
 5. Add a GitHub repository Actions secret named FLY_API_TOKEN containing a Fly deploy token. Keep it separate from APP_PASSWORD, APP_SECRET and MCP_ACCESS_TOKEN.
-6. Open the repository's Actions tab, select **Deploy Code Intelligence Studio to Fly.io**, then choose **Run workflow**. GitHub's hosted runner builds and deploys from the Code Intelligence Studio folder; your laptop does not need to be online. You can also deploy from the Fly dashboard or by running flyctl deploy.
+6. Once this workflow has been merged into the repository's default branch (`main`), open the Actions tab, select **Deploy Code Intelligence Studio to Fly.io**, then choose **Run workflow**. GitHub only allows manual dispatch for workflows present on the default branch. GitHub's hosted runner builds and deploys from the Code Intelligence Studio folder; your laptop does not need to be online. Before the workflow reaches `main`, use the Fly dashboard or `flyctl deploy` to perform the first deployment.
 7. Wait for the /api/health check to pass, then open the app's HTTPS URL.
 
 Do not put these secrets in GitHub files, commits, build arguments or the repository. Store them only in the hosting provider's secret manager. Keep one machine running and retain the volume; deleting the volume deletes imported snapshots and memory.

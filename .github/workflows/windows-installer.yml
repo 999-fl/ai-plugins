@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/windows-web-companion-v0.8.0
   workflow_dispatch:
 
 permissions:
@@ -36,6 +37,23 @@ jobs:
             exit 1
           }
           Write-Host 'Installer PowerShell syntax parsed successfully.'
+
+      - name: Parse embedded tray controller
+        shell: pwsh
+        run: |
+          $installer = Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'Install-Code-Intelligence-Studio.ps1') -Raw
+          $match = [regex]::Match($installer, "(?s)`$traySource\s*=\s*@'\r?\n(?<body>.*?)\r?\n'@")
+          if (-not $match.Success) { throw 'Could not locate the embedded tray controller here-string.' }
+          $trayPath = Join-Path $env:RUNNER_TEMP 'CodeIntelligence-Tray.validation.ps1'
+          Set-Content -LiteralPath $trayPath -Value $match.Groups['body'].Value -Encoding UTF8
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($trayPath, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }
+          Write-Host 'Embedded tray controller PowerShell syntax parsed successfully.'
 
       - name: Run Code Intelligence Studio unit tests
         shell: pwsh

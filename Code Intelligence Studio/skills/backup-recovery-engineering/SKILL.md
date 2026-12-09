@@ -1,30 +1,27 @@
 ---
 name: backup-recovery-engineering
-description: "Identify authoritative data, backup cadence, retention, encryption, integrity checks and restore ownership. Define RPO/RTO from actual requirements. Verify backups by restoring into an isolated target, not merely checking that files exist. Document failure modes, quota limits and user-visible recovery status."
+description: "Prove that backups can restore usable data within stated recovery objectives."
 ---
 
-# Backup and recovery engineering
+# Backup Recovery Engineering
 
-## When to use
-Use this specialist workflow when a task materially involves backup and recovery engineering. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose and scope
+Prove that backups can restore usable data within stated recovery objectives.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to gather
+Identify critical datasets, write paths, consistency boundaries, encryption keys, retention, backup frequency, RPO/RTO, dependencies and who can initiate recovery. Distinguish replication from backup.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Specialist procedure
+Design versioned, encrypted, integrity-checked backups with least-privilege access, immutable/offline copies where appropriate, retention limits and documented key recovery. Include database consistency, attachment/blob references and schema migrations.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification matrix
+Perform restore drills into an isolated target. Verify checksums, row/object counts, permissions, application startup, referential integrity, point-in-time selection and recovery timing. Test missing key, corrupt archive and partial backup scenarios.
+
+## Required handoff
+Report measured RPO/RTO, restore evidence, gaps, key custody, runbook and next drill date. A successful backup job is not proof of recoverability.
+
+## Guardrails
+- Distinguish observed facts from assumptions and unresolved questions.
+- Prefer reversible, minimal changes and preserve user-owned work.
+- Do not expose credentials, private data or internal reasoning in output or logs.
+- Do not claim runtime, production, compliance or security verification unless the relevant check was actually performed.

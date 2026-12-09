@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import inspect
 from pathlib import Path
 from typing import Any
 
@@ -525,10 +526,17 @@ _DESCRIPTIONS = {
 }
 
 def list_tools() -> list[dict[str, Any]]:
-    return [{"name": name, "description": _DESCRIPTIONS[name],
-             "inputSchema": {"type": "object", "properties": {
-                 "project_root": {"type": "string"}, "max_items": {"type": "integer"}
-             }, "required": []}} for name in FUNCTIONS]
+    result = []
+    for name, function in FUNCTIONS.items():
+        properties = {}
+        for parameter in inspect.signature(function).parameters.values():
+            if parameter.name == "project_root":
+                properties[parameter.name] = {"type": "string"}
+            elif parameter.name in {"max_items", "max_results"}:
+                properties[parameter.name] = {"type": "integer"}
+        result.append({"name": name, "description": _DESCRIPTIONS[name],
+                       "inputSchema": {"type": "object", "properties": properties, "required": []}})
+    return result
 
 def call_tool(name: str, arguments: dict[str, Any] | None = None) -> Any:
     if name not in FUNCTIONS:

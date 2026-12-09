@@ -1,30 +1,27 @@
 ---
 name: oauth-protocol-review
-description: "Trace discovery, issuer, resource metadata, client identification, redirect validation, PKCE, code exchange, audience, scopes, expiry and revocation. Follow the target host's current documented contract. Test mix-up, replay, wrong audience and invalid client metadata. Prefer an established identity provider over custom cryptography."
+description: "Trace discovery, issuer, resource metadata, client identification, redirect validation, PKCE, code exchange, audience, scopes, expiry and revocation."
 ---
 
-# OAuth protocol review
+# Oauth Protocol Review
 
-## When to use
-Use this specialist workflow when a task materially involves oauth protocol review. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose
+Trace discovery, issuer, resource metadata, client identification, redirect validation, PKCE, code exchange, audience, scopes, expiry and revocation.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to collect
+Inspect protected-resource metadata, authorization-server metadata, issuer consistency, CIMD/DCR client validation, redirect allowlists, state/CSRF, PKCE, token storage, resource propagation and token verification.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Domain procedure
+Require S256, exact redirect matching, state binding, issuer identification on success and trusted error redirects, audience/resource equality, scope checks, short access TTL, refresh rotation, replay handling and revocation. Validate CIMD URLs without following redirects or accepting arbitrary hosts.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification
+Test wrong issuer/audience, missing resource, PKCE mismatch, state/CSRF failure, callback mismatch, code replay, refresh reuse, revoked token, expired token, malformed CIMD and all authorization error callback paths.
+
+## Deliverables
+Deliver an endpoint/claim matrix, threat model, negative tests and a live client interoperability result if available. Prefer an established provider over custom cryptography; never claim compatibility without testing the actual client.
+
+## Safety and quality rules
+- Keep secrets and private data out of logs and reports.
+- Separate observed facts, assumptions and unresolved risks.
+- Prefer small, reversible changes and preserve user work.
+- Never claim a runtime, compliance or production result without evidence.

@@ -215,20 +215,30 @@ class OneDriveAppFolder:
         with self._token_lock:
             if self._access_token and not force_refresh and time.time() < self._access_expiry - 120:
                 return self._access_token
-            # The bootstrap token is kept in Azure's secret configuration and used
-            # to recover the newest rotated token from the OneDrive app folder.
-            bootstrap = self._refresh(self.bootstrap)
-            bootstrap_access = bootstrap["access_token"]
-            saved = self._load_saved_refresh(bootstrap_access)
-            active = saved or self.bootstrap
-            if saved:
+            if self._refresh_token:
                 try:
-                    data = self._refresh(active)
+                    data = self._refresh(self._refresh_token)
+                    active = self._refresh_token
                 except OneDriveError:
+                    # Recover with the separately stored bootstrap credential if
+                    # the rotated token was revoked or otherwise invalidated.
+                    data = self._refresh(self.bootstrap)
                     active = self.bootstrap
-                    data = bootstrap
             else:
-                data = bootstrap
+                # A cold start uses the bootstrap token once to access the app
+                # folder and retrieve the latest rotated refresh token.
+                bootstrap = self._refresh(self.bootstrap)
+                saved = self._load_saved_refresh(bootstrap["access_token"])
+                active = saved or self.bootstrap
+                if saved:
+                    try:
+                        data = self._refresh(saved)
+                    except OneDriveError:
+                        data = bootstrap
+                        active = self.bootstrap
+                else:
+                    data = bootstrap
+                    active = self.bootstrap
             refresh = data.get("refresh_token") or active
             self._save_refresh(data["access_token"], refresh)
             self._access_token = data["access_token"]

@@ -662,3 +662,20 @@ This section supersedes older status snapshots above where version numbers, inve
 - Keep Azure for Students spendingLimit=On and do not upgrade to Pay-As-You-Go. Student credits can be consumed; suspension at credit exhaustion is preferable to any paid fallback.
 - The current PR #3 is draft and currently targets `feat/code-intelligence-cloud-installer`, not `main`. Do not silently retarget it; inspect branch ancestry and intended merge path before changing the base.
 - Never represent source-level OAuth/OneDrive support or CI success as proof of a live ChatGPT connection or live deployment.
+
+
+## 15. Specialist-skill quality audit — 2026-12-09
+
+The 61 skills added beyond the original 45 were audited after discovering that many initially shared a generic boilerplate workflow. That initial version was not accepted as meeting the user's quality requirement. All 61 additions have since been rewritten with skill-specific purpose, evidence collection, domain procedures, verification matrices, deliverables and guardrails. Examples include OAuth issuer/resource/PKCE checks, cloud cost resource ledgers and credit-exhaustion gates, Kubernetes pod/RBAC/network checks, mobile process-death/offline synchronization, database isolation/index plans, GitHub Actions permissions and provenance, webhook signature/replay protection, and accessibility keyboard/screen-reader testing.
+
+A new regression test, `test_specialist_skill_bodies_are_distinct_and_actionable`, checks that all skill bodies are unique, contain an actionable workflow/verification section and output/deliverables section, and do not retain the original generic placeholder sentence. The count remains 106 skill files; the test suite must pass before describing the 100+ skill target as quality-verified.
+
+### CI cost control
+
+Repeated per-file commits initially triggered redundant push-based CI and container builds. The workflows have been changed to avoid building/publishing a container on every feature-branch push:
+- Cloud validation runs for pull requests and explicit workflow dispatch.
+- Container publishing runs for main-branch deployment changes or explicit workflow dispatch.
+- The Windows installer now explicitly dispatches validation for the exact source branch head, waits for that exact SHA to pass, then dispatches the immutable container build for the same SHA before deployment.
+- Both workflows use branch-scoped concurrency groups with cancellation enabled to limit overlapping work.
+
+This is intended to avoid repeated container publication during development while retaining an exact-source validation/build gate for installation. Verify the current workflow files and latest Actions runs before release.

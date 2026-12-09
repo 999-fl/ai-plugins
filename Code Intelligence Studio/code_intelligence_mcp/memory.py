@@ -155,8 +155,20 @@ class MemoryStore:
         if version == SCHEMA_VERSION:
             return
 
+        # The first version read above is a fast path for already-current databases.
+        # Another process/thread may have migrated the schema after that read, so
+        # re-read the version only after acquiring SQLite's exclusive migration lock.
         connection.execute("BEGIN EXCLUSIVE")
         try:
+            version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if version > SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"Memory database schema version {version} is newer than supported "
+                    f"version {SCHEMA_VERSION}."
+                )
+            if version == SCHEMA_VERSION:
+                connection.commit()
+                return
             if version < 1:
                 connection.execute(
                     """

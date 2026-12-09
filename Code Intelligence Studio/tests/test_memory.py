@@ -2,12 +2,13 @@ import json
 import os
 import sqlite3
 import tempfile
+from contextlib import closing
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from code_intelligence_mcp import advanced, core, memory, orchestration
+from code_intelligence_mcp import advanced, core, memory, orchestration, project_audit
 from code_intelligence_mcp import extended
 from code_intelligence_mcp.server import handle, list_tools
 
@@ -147,7 +148,7 @@ class PersistentMemoryTests(unittest.TestCase):
 
     def test_database_initialization_migrates_v1_schema(self):
         legacy_path = Path(self.tmp.name, "legacy.sqlite3")
-        with sqlite3.connect(legacy_path) as connection:
+        with closing(sqlite3.connect(legacy_path)) as connection:
             connection.execute(
                 """
                 CREATE TABLE memories (
@@ -162,10 +163,11 @@ class PersistentMemoryTests(unittest.TestCase):
                 ("legacy-id", "Keep migration history.", "lesson", None, 3, None, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
             )
             connection.execute("PRAGMA user_version = 1")
+            connection.commit()
         migrated = memory.MemoryStore(legacy_path)
         result = migrated.search("migration history")
         self.assertEqual(result["memories"][0]["memory_id"], "legacy-id")
-        with sqlite3.connect(legacy_path) as connection:
+        with closing(sqlite3.connect(legacy_path)) as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], memory.SCHEMA_VERSION)
             columns = {row[1] for row in connection.execute("PRAGMA table_info(memories)")}
         self.assertIn("content_hash", columns)
@@ -176,7 +178,7 @@ class PersistentMemoryTests(unittest.TestCase):
         self.assertEqual(stats["schema_version"], memory.SCHEMA_VERSION)
         self.assertFalse(stats["encrypted"])
         self.assertTrue(Path(stats["database_path"]).is_file())
-        with sqlite3.connect(self.database) as connection:
+        with closing(sqlite3.connect(self.database)) as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], memory.SCHEMA_VERSION)
 
     def test_default_database_location_override_and_xdg(self):
@@ -207,16 +209,16 @@ class PersistentMemoryTests(unittest.TestCase):
         self.assertEqual(store.database_path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(store.database_path.parent.stat().st_mode & 0o777, 0o700)
 
-    def test_mcp_registers_five_memory_tools_without_changing_legacy_tools(self):
+    def test_mcp_registers_all_tool_packs_and_memory_tools(self):
         self.assertEqual(len(LEGACY_TOOL_NAMES), 49)
         listed = list_tools()
         names = {tool["name"] for tool in listed}
         self.assertTrue(LEGACY_TOOL_NAMES.issubset(names))
         self.assertEqual(
             names - LEGACY_TOOL_NAMES,
-            set(memory.TOOL_FUNCTIONS) | {"triage_test_failures", "find_python_callers"},
+            set(memory.TOOL_FUNCTIONS) | {"triage_test_failures", "find_python_callers"} | set(project_audit.FUNCTIONS),
         )
-        self.assertEqual(len(names), 56)
+        self.assertEqual(len(names), 80)
         self.assertEqual(len(core.list_tools()), 12)
         self.assertEqual(len(extended.EXTRA_FUNCTIONS), 8)
         self.assertEqual(len(advanced.list_tools()), 17)

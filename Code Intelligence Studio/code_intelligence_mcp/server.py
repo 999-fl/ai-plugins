@@ -5,7 +5,7 @@ import sys
 from typing import Any
 from . import __version__
 from .extended import call_tool as extended_call_tool, list_tools as extended_list_tools
-from . import orchestration
+from . import orchestration, skills
 
 PROTOCOL_VERSION = "2024-11-05"
 
@@ -30,10 +30,21 @@ def handle(message: dict[str, Any]) -> dict[str, Any] | None:
     if method == "initialize":
         version = params.get("protocolVersion", PROTOCOL_VERSION)
         return _reply(request_id, {"protocolVersion": version if isinstance(version, str) else PROTOCOL_VERSION,
-            "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "code-intelligence-mcp", "version": __version__}})
+            "capabilities": {"tools": {"listChanged": False},
+                             "resources": {"subscribe": False, "listChanged": False},
+                             "prompts": {"listChanged": False}},
+            "serverInfo": {"name": "code-intelligence-mcp", "version": __version__},
+            "instructions": "All registered engineering tools are available through tools/list. Skill prompts are available through prompts/list and prompts/get. " + skills.instruction_catalog()})
     if method == "ping": return _reply(request_id, {})
     if method == "tools/list": return _reply(request_id, {"tools": list_tools()})
+    if method == "resources/list": return _reply(request_id, {"resources": skills.list_resources()})
+    if method == "resources/read":
+        try: return _reply(request_id, {"contents": [skills.read_resource(params.get("uri"))]})
+        except (ValueError, FileNotFoundError) as exc: return _reply(request_id, error={"code": -32602, "message": str(exc)})
+    if method == "prompts/list": return _reply(request_id, {"prompts": skills.list_prompts()})
+    if method == "prompts/get":
+        try: return _reply(request_id, skills.get_prompt(params.get("name")))
+        except (ValueError, FileNotFoundError) as exc: return _reply(request_id, error={"code": -32602, "message": str(exc)})
     if method == "tools/call":
         try:
             result = call_tool(params.get("name"), params.get("arguments") or {})

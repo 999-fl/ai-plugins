@@ -349,10 +349,10 @@ def check_code_secrets(code: str, filename: str = "<input>") -> dict[str, Any]:
     return {"scanned": True, "findings": findings, "secrets_found": len(findings), "values_returned": False}
 
 
-def run_tests(command: str, timeout_seconds: int = 60) -> dict[str, Any]:
-    configured = os.environ.get("CODE_INTELLIGENCE_PROJECT_ROOT")
+def run_tests(command: str, timeout_seconds: int = 60, project_root: str | None = None) -> dict[str, Any]:
+    configured = project_root or os.environ.get("CODE_INTELLIGENCE_PROJECT_ROOT")
     if not configured:
-        raise ValueError("run_tests requires CODE_INTELLIGENCE_PROJECT_ROOT to be explicitly configured at server startup.")
+        raise ValueError("run_tests requires CODE_INTELLIGENCE_PROJECT_ROOT or an explicit project_root.")
     root = _root(configured)
     # This is intentionally a small runner allowlist, not a shell. Test code is still arbitrary code.
     argv = shlex.split(command)
@@ -398,7 +398,7 @@ TOOL_SCHEMAS = {
     "review_code": {"code": "string", "language": "string"},
     "create_test_plan": {"code": "string", "language": "string"},
     "compare_approaches": {"approach_a": "string", "approach_b": "string", "criteria": "array"},
-    "run_tests": {"command": "string", "timeout_seconds": "integer"},
+    "run_tests": {"command": "string", "timeout_seconds": "integer", "project_root": "string"},
     "inspect_project": {"project_root": "string"},
     "read_project_file": {"path": "string", "project_root": "string"},
     "inspect_dependencies": {"project_root": "string"},

@@ -13,6 +13,8 @@ import json
 import os
 import re
 import secrets
+import sqlite3
+import threading
 import time
 from pathlib import PurePosixPath
 from typing import Any
@@ -27,6 +29,8 @@ SCOPES = "offline_access Files.ReadWrite.AppFolder User.Read"
 TOKEN_STATE_FILE = "cis-oauth-state.enc"
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_LIST_ITEMS = 500
+_DB_LOCKS: dict[str, threading.Lock] = {}
+_DB_LOCKS_GUARD = threading.Lock()
 
 
 class OneDriveError(ValueError):
@@ -48,6 +52,51 @@ def _encoded_path(value: str) -> str:
     return "/".join(quote(part, safe="") for part in _safe_path(value).split("/"))
 
 
+class _SyncedSQLite:
+    def __init__(self, connection: sqlite3.Connection, store: OneDriveAppFolder,
+                 remote_path: str, local_path: Path, purpose: str, lock: threading.Lock):
+        object.__setattr__(self, "_connection", connection)
+        object.__setattr__(self, "_store", store)
+        object.__setattr__(self, "_remote_path", remote_path)
+        object.__setattr__(self, "_local_path", local_path)
+        object.__setattr__(self, "_purpose", purpose)
+        object.__setattr__(self, "_lock", lock)
+        object.__setattr__(self, "_closed", False)
+
+    def __getattr__(self, name: str):
+        return getattr(self._connection, name)
+
+    def __setattr__(self, name: str, value: Any):
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._connection, name, value)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        try:
+            self._connection.commit()
+            self._connection.close()
+            encrypted = self._store.encrypt_blob(self._local_path.read_bytes(), self._purpose)
+            self._store.write_file(self._remote_path, encrypted)
+        finally:
+            self._local_path.unlink(missing_ok=True)
+            object.__setattr__(self, "_closed", True)
+            self._lock.release()
+
+    def abort(self) -> None:
+        if self._closed:
+            return
+        try:
+            self._connection.rollback()
+            self._connection.close()
+        finally:
+            self._local_path.unlink(missing_ok=True)
+            object.__setattr__(self, "_closed", True)
+            self._lock.release()
+
+
 class OneDriveAppFolder:
     def __init__(self, *, client_id: str | None = None, bootstrap_refresh_token: str | None = None,
                  app_secret: str | None = None, timeout: float = 20.0):
@@ -61,6 +110,7 @@ class OneDriveAppFolder:
         self._access_expiry = 0
         self._refresh_token = ""
         self._account: dict[str, Any] | None = None
+        self._token_lock = threading.Lock()
 
     def _key(self) -> bytes:
         return hashlib.sha256(self.secret.encode("utf-8")).digest()
@@ -162,31 +212,29 @@ class OneDriveAppFolder:
             raise OneDriveError("Could not persist encrypted OneDrive token state.") from exc
 
     def access_token(self, force_refresh: bool = False) -> str:
-        if self._access_token and not force_refresh and time.time() < self._access_expiry - 120:
-            return self._access_token
-        # The bootstrap token is intentionally kept in Azure's secret configuration.
-        # It is exchanged on each cold start so the app can read its newest token from
-        # OneDrive without needing a persistent local filesystem.
-        bootstrap = self._refresh(self.bootstrap)
-        bootstrap_access = bootstrap["access_token"]
-        saved = self._load_saved_refresh(bootstrap_access)
-        active = saved or self.bootstrap
-        if saved:
-            try:
-                data = self._refresh(active)
-            except OneDriveError:
-                # A saved token may have been revoked while the bootstrap credential
-                # remains valid. Recover from the separately stored Azure secret.
-                active = self.bootstrap
+        with self._token_lock:
+            if self._access_token and not force_refresh and time.time() < self._access_expiry - 120:
+                return self._access_token
+            # The bootstrap token is kept in Azure's secret configuration and used
+            # to recover the newest rotated token from the OneDrive app folder.
+            bootstrap = self._refresh(self.bootstrap)
+            bootstrap_access = bootstrap["access_token"]
+            saved = self._load_saved_refresh(bootstrap_access)
+            active = saved or self.bootstrap
+            if saved:
+                try:
+                    data = self._refresh(active)
+                except OneDriveError:
+                    active = self.bootstrap
+                    data = bootstrap
+            else:
                 data = bootstrap
-        else:
-            data = bootstrap
-        refresh = data.get("refresh_token") or active
-        self._save_refresh(data["access_token"], refresh)
-        self._access_token = data["access_token"]
-        self._access_expiry = int(time.time()) + int(data.get("expires_in", 3600))
-        self._refresh_token = refresh
-        return self._access_token
+            refresh = data.get("refresh_token") or active
+            self._save_refresh(data["access_token"], refresh)
+            self._access_token = data["access_token"]
+            self._access_expiry = int(time.time()) + int(data.get("expires_in", 3600))
+            self._refresh_token = refresh
+            return self._access_token
 
     def account(self) -> dict[str, Any]:
         if self._account is None:
@@ -274,6 +322,53 @@ class OneDriveAppFolder:
         headers = {"If-Match": if_match} if if_match else None
         self._request("DELETE", f"/me/drive/special/approot:/{_encoded_path(relative_path)}", headers=headers)
         return {"path": _safe_path(relative_path), "deleted": True}
+
+    def encrypt_blob(self, value: bytes, purpose: str) -> bytes:
+        if not isinstance(value, bytes) or len(value) > MAX_FILE_BYTES:
+            raise ValueError("Encrypted OneDrive state must be bytes up to 50 MB.")
+        nonce = secrets.token_bytes(12)
+        aad = ("Code Intelligence Studio:" + purpose).encode("utf-8")
+        return b"CISB1" + nonce + AESGCM(self._key()).encrypt(nonce, value, aad)
+
+    def decrypt_blob(self, value: bytes, purpose: str) -> bytes:
+        if not value.startswith(b"CISB1") or len(value) < 34:
+            raise OneDriveError("Encrypted OneDrive state has an invalid format.")
+        aad = ("Code Intelligence Studio:" + purpose).encode("utf-8")
+        try:
+            return AESGCM(self._key()).decrypt(value[5:17], value[17:], aad)
+        except Exception as exc:
+            raise OneDriveError("Encrypted OneDrive state failed authentication.") from exc
+
+    def open_sqlite(self, relative_path: str, local_path: str | os.PathLike[str], purpose: str,
+                    timeout: float = 5.0):
+        relative = _safe_path(relative_path)
+        with _DB_LOCKS_GUARD:
+            lock = _DB_LOCKS.setdefault(relative, threading.Lock())
+        lock.acquire()
+        path = Path(local_path).expanduser().resolve()
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                encrypted = self.read_file(relative)
+            except OneDriveError as exc:
+                if "HTTP 404" not in str(exc):
+                    raise
+                encrypted = b""
+            path.unlink(missing_ok=True)
+            if encrypted:
+                path.write_bytes(self.decrypt_blob(encrypted, purpose))
+            connection = sqlite3.connect(path, timeout=timeout)
+            connection.execute("PRAGMA journal_mode=DELETE")
+            connection.execute("PRAGMA synchronous=FULL")
+            try:
+                path.chmod(0o600)
+            except OSError:
+                pass
+            return _SyncedSQLite(connection, self, relative, path, purpose, lock)
+        except Exception:
+            path.unlink(missing_ok=True)
+            lock.release()
+            raise
 
     def status(self) -> dict[str, Any]:
         return {"connected": True, "account": self.account(),

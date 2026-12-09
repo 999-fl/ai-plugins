@@ -1,0 +1,527 @@
+# Code Intelligence Studio — Persistent Project Context
+
+> This is the canonical long-form handoff for the Code Intelligence Studio project. Read it at the start of substantial future work, then verify branch state and source files before acting. This document records established goals, repository facts, decisions, implementation details, limitations and acceptance criteria. It deliberately distinguishes working source code from design documents and unfinished work.
+>
+> Last repository review: 2026-12-09. Review snapshot: branch feat/azure-students-zero-cost, commit afe9227c3954f089e532b50384d72096afaac40e, open draft PR #3. The branch will advance when this file is committed; the SHA above identifies the source snapshot reviewed for this handoff.
+
+## 1. Project identity and central purpose
+
+**Product name:** Code Intelligence Studio (CIS)  
+**Repository:** 999-fl/ai-plugins  
+**Product directory:** Code Intelligence Studio/  
+**Python package:** code-intelligence-mcp  
+**MCP server/module:** code_intelligence_mcp  
+**Plugin identifier:** code-intelligence-mcp  
+**Current metadata version in the reviewed branch:** 0.8.0
+
+CIS is a persistent, remotely accessible engineering-intelligence layer for ChatGPT. It extends what the assistant can inspect and do by exposing a curated collection of callable MCP tools and specialist skills. It should make complex software-engineering work more systematic, evidence-led, project-aware and repeatable.
+
+CIS is not:
+- A replacement for ChatGPT or a new general-purpose LLM.
+- A local-only assistant that requires the user's home PC to remain switched on.
+- A hosted model that independently reasons like ChatGPT.
+- A way to bypass ChatGPT model limits, account entitlements, safety rules, rate limits or platform restrictions.
+- A licence to run untrusted repository code without isolation.
+- A collection of duplicate or superficial tools added merely to reach a number.
+
+The intended relationship is:
+
+    User
+      -> ChatGPT (reasoning, conversation and model)
+        -> CIS remote MCP server (tools, skills, project context and memory)
+          -> GitHub (source code, version control, CI and releases)
+          -> Azure Container Apps (remote HTTPS service)
+          -> Separate OneDrive account (durable user data, when implemented)
+
+ChatGPT should remain the primary conversational experience. It should select and call CIS tools when a task would benefit from repository inspection, code intelligence, tests, security review, debugging, project memory or another specialist workflow. CIS should return structured evidence and results for ChatGPT to interpret. Skills should guide how work is performed; tools should perform the concrete operations.
+
+A connected remote service should be usable from Windows, Android and other supported ChatGPT surfaces without depending on the user's laptop or home network. Whether a particular ChatGPT mobile surface exposes custom remote MCP connections is controlled by OpenAI account, plan, workspace and client support; it must be tested rather than promised. Once the same account connection is available on a supported surface, the backend itself should be platform-independent.
+
+## 2. Non-negotiable project requirements
+
+### 2.1 Tool and skill targets
+
+The target is **at least 100 independently useful MCP tools AND at least 100 independently useful specialist skills**.
+
+These are two separate minimums. They must never be reported as 100 combined or as a single combined total. The reviewed repository currently has 80 registered MCP tools and 45 individual SKILL.md files.
+
+Quality rules:
+- Each tool must be callable through MCP, have a clear name, description, valid input schema, bounded behaviour and a real implementation.
+- Each skill must contain useful task-specific instructions, workflows, decision criteria and boundaries. A title-only or generic filler file does not count.
+- Avoid duplicate tools with different names, thin aliases, redundant skill files and capability claims that do not match implementation.
+- Organise tools and skills by engineering domain and make them discoverable through MCP.
+- Tests should demonstrate that tools are registered, dispatch correctly and return the documented shape. Skills should be discoverable and readable from MCP resources/prompts.
+- Keep a maintained inventory so the advertised totals always match the live registry.
+
+### 2.2 Remote-first and globally accessible
+
+The service should run in the cloud, not on a user's home PC. Windows is the primary setup environment, not the production server. Android and other clients should reach the same remote endpoint through their supported MCP integration.
+
+The current preferred host is Azure Container Apps Consumption under Azure for Students. The intended app uses HTTPS ingress and can scale to zero when idle. This reduces idle consumption but introduces possible cold starts and does not guarantee 100% uptime. A stopped or suspended app is preferable to unexpected charges.
+
+### 2.3 £0.00 out-of-pocket limit
+
+The user's maximum permitted out-of-pocket bill is **£0.00**. This is a hard product constraint, not a target to optimise around.
+
+- Use the Azure for Students subscription only while its spending limit remains enabled.
+- Never upgrade the subscription to Pay-As-You-Go.
+- Never silently enable paid tiers or paid add-ons.
+- Do not introduce paid storage, databases, registries, monitoring workspaces, network gateways, Marketplace services, tunnels or alternative hosts as automatic fallbacks.
+- Do not create resources that incur charges without explicit review and approval.
+- Stop installation/deployment if the subscription offer or spending-limit state cannot be verified.
+- Do not interpret a budget alert as a spending cap. Alerts notify; they do not enforce a £0.00 out-of-pocket ceiling.
+- Included student credit may be consumed. Reaching its limit may suspend the application. This is an accepted consequence; do not bypass it by upgrading or switching to a paid host.
+
+The Azure template is deliberately minimal. It is not proof that usage consumes no credit, that the service is free forever, or that Azure guarantees uninterrupted uptime. The spending limit is the protection against out-of-pocket overrun, subject to verification in the actual subscription.
+
+### 2.4 Separate OneDrive identity and durable storage
+
+The user has a separate Microsoft account with 1 TB of OneDrive storage. It does not need to be the same account that owns the Azure for Students subscription. Azure is the compute host; OneDrive is a separate data identity.
+
+The application must support signing into OneDrive with that separate account using a dedicated Microsoft OAuth flow. It must not assume that Azure and OneDrive identities match.
+
+OneDrive is intended to become the source of truth for durable user data: persistent memory, project records, decisions, notes, custom skills, knowledge references, indexes and important artifacts. The cloud container's local filesystem should become bounded cache/scratch space only.
+
+Use the Microsoft Graph app-specific folder (approot / Apps application folder) and the narrowest suitable delegated permission, preferably Files.ReadWrite.AppFolder where supported. Do not silently request whole-drive access. Show the OneDrive account being connected and obtain confirmation before creating the CIS folder.
+
+### 2.5 Simple Windows installation
+
+The eventual user-facing setup should have one obvious entry point, preferably Install-CIS.ps1 initially, optionally packaged as an MSI or executable later.
+
+The user should not have to manually clone repositories, assemble commands, create config files, deploy containers, configure OAuth callbacks or diagnose the service by hand. The installer should automate as much as possible and guide the user only through genuinely necessary account sign-ins, consent screens, choices and external prerequisites.
+
+The intended installer must:
+- Detect supported Windows and PowerShell versions and required tools.
+- Install missing Azure CLI and GitHub CLI only from official sources, if required.
+- Open browser-based sign-in for the real Azure subscription owner and the GitHub user. Never collect account passwords in the script or chat.
+- Verify the intended Azure for Students subscription and spending-limit protection before creating anything.
+- Configure GitHub Actions deployment using OIDC federation rather than a long-lived Azure client secret.
+- Trigger or use the CI workflow to build and publish the service image and deploy the approved Azure resources.
+- Connect the separate OneDrive account through Microsoft OAuth consent and verify the signed-in identity.
+- Run live health, OAuth discovery/authorization, MCP, OneDrive persistence and restart-recovery checks.
+- Display the final HTTPS MCP endpoint and clear next steps for connecting it to ChatGPT.
+- Be idempotent, support -WhatIf, redact secrets, avoid secrets in logs and provide a careful rollback that deletes only resources the installer created after confirmation.
+- Stop instead of falling back to a paid plan, paid host, static bearer token, unsafe storage option or unverified configuration.
+
+The installer may still require the account owner to complete browser sign-in and consent. A one-file installer does not remove external account ownership, tenant policy, ChatGPT eligibility or Microsoft approval requirements.
+
+## 3. System architecture and responsibilities
+
+### 3.1 GitHub repository
+
+GitHub is the source-of-truth location for application code, skills, tests, Bicep infrastructure, GitHub Actions workflows, documentation, version history and releases.
+
+Repository: https://github.com/999-fl/ai-plugins
+
+The repository is public by project decision. Public source code must not contain secrets, personal tokens, OAuth refresh tokens, passwords, subscription credentials or private user data. Public code should be usable by contributors, but the hosted instance is intended as a private single-owner service unless a separate multi-tenant security model is designed and tested.
+
+GitHub Actions should validate code, compile Python, verify web assets, run unit/security tests, validate Bicep and build the container. Deployment should be an explicit, identity-secured workflow, not an accidental consequence of a normal documentation commit.
+
+### 3.2 Azure compute
+
+Azure Container Apps Consumption is the selected deployment design in the reviewed branch. The root azure/main.bicep template currently declares:
+- One Container Apps managed environment.
+- One Container App.
+- Public external ingress, HTTPS only, targeting port 8080.
+- One container image supplied as a deployment parameter.
+- 0.5 CPU and 1 GiB memory.
+- Minimum replicas 0 and maximum replicas 1.
+- No application log destination.
+- Secure deployment parameters for the UI password, session signing secret and current MCP bearer token.
+
+The Bicep template does not create a subscription, resource group, container registry, storage account, persistent disk, custom domain or paid monitoring system. A deployment must use an image hosted somewhere accessible; the documented design suggests a public GitHub Container Registry image. No image publishing or live app deployment has been proven by this review.
+
+Scale-to-zero is a cost-control choice, not a persistent-storage solution. The reviewed template attaches no durable volume. Repository snapshots and SQLite memory currently live under /data and can be lost on scale-to-zero, restart or replacement.
+
+### 3.3 OneDrive durable storage
+
+The intended data layout documented in STORAGE-ARCHITECTURE.md is:
+
+    OneDrive/
+      Apps/
+        Code Intelligence Studio/
+          system/
+            manifest.json
+            settings.json
+            schema-version.json
+          memory/
+            profile.json
+            long-term.json
+            decisions.jsonl
+            conversations/
+          projects/
+            <project-id>/
+              project.json
+              notes/
+              context/
+              artifacts/
+          skills/
+            enabled.json
+            custom/
+          knowledge/
+            references/
+            indexes/
+          backups/
+            daily/
+          trash/
+
+Storage implementation requirements:
+- JSON for structured state, JSONL for append-only decisions/events, and binary files for artifacts.
+- A manifest with schema version, file IDs, ETags, modification timestamps and checksums.
+- Conditional writes and ETag conflict detection to avoid overwriting newer data.
+- Versioned, bounded backups and retention controls.
+- Export, restore and delete controls.
+- Bounded local cache and bounded offline/pending-write queue.
+- Bounded retries with backoff for Graph throttling/outages.
+- Explicit merge/conflict behaviour.
+- Treat synced files as untrusted input; validate paths, schemas and sizes.
+- Do not say a write is saved until Graph confirms it.
+- Never put refresh tokens, client secrets, passwords or MCP credentials inside OneDrive.
+
+The current repository has not yet implemented the Graph provider, OneDrive OAuth or the storage abstraction. The folder tree and rules are a design target only.
+
+### 3.4 ChatGPT remote MCP authentication
+
+The remote MCP service must use standards-based OAuth that ChatGPT supports, not a fixed bearer secret pasted into ChatGPT.
+
+Important distinction: OAuth access tokens are normally transported in an HTTP Authorization: Bearer header. That is acceptable. The thing being removed is the static, manually configured bearer token that does not represent a user-authorized OAuth session.
+
+The current OAUTH-AND-INSTALLER.md target specification requires:
+- HTTPS canonical MCP resource URL.
+- Protected Resource Metadata at /.well-known/oauth-protected-resource (RFC 9728).
+- OAuth authorization-server metadata (RFC 8414).
+- OAuth 2.1 authorization-code flow with PKCE S256.
+- Exact resource parameter propagation and access-token audience binding.
+- Client ID Metadata Documents (CIMD) for ChatGPT clients where supported, with metadata validation and strict redirect URI allowlisting. Dynamic Client Registration should be added only if verified to be required by the real client flow.
+- Short-lived access tokens, refresh-token rotation/revocation, single-use authorization codes and replay protection.
+- Validation of signature, issuer, audience, expiry, not-before and required scopes.
+- 401 responses with correct WWW-Authenticate resource metadata.
+- Per-tool OAuth security declarations using _meta.securitySchemes and tool-level authentication challenge metadata where required by ChatGPT.
+- No logging of authorization codes, access tokens, refresh tokens, passwords or OneDrive credentials.
+- Automated positive and negative security tests.
+
+OneDrive uses a separate delegated Microsoft OAuth connection. It is not the same token, client registration or audience as ChatGPT-to-CIS authentication. Keep the identity domains separate.
+
+**Current status:** the remote endpoint at /mcp still calls the fixed bearer-token validation function. The Bicep template still takes MCP_ACCESS_TOKEN. No ChatGPT OAuth authorization server, protected-resource metadata, token exchange, CIMD validation or successful ChatGPT interoperability test has been implemented. Do not label the current endpoint ChatGPT OAuth-ready.
+
+### 3.5 Client and interface
+
+The cloud package includes a browser-based PWA in code_intelligence_mcp/web: index.html, CSS, JavaScript, icons, manifest and service worker. The app provides a mobile-friendly interface for login, GitHub repository selection/import, workspaces, tools and skills.
+
+The PWA is useful as an administrative/inspection interface, but it is not a substitute for the remote MCP connection. ChatGPT should call the MCP endpoint directly.
+
+The current API has routes for health, login/logout/session information, workspaces, GitHub repository listing/import, tool listing/calls, skill listing/detail, and the MCP POST endpoint.
+
+## 4. How the current code is structured
+
+The application is Python 3.11+ with a minimal base package and optional cloud dependencies. The package metadata is in Code Intelligence Studio/pyproject.toml. Base dependencies are empty; the cloud extra installs FastAPI, Uvicorn and HTTPX. The Dockerfile uses Python 3.12 slim, installs the cloud extra, copies the skill directory and web assets, creates a non-root studio user, keeps data under /data and serves port 8080.
+
+The code is deliberately split into registries and implementation modules. Each tool module defines callable functions, input schemas and descriptions; dispatchers combine those registries rather than maintaining an unrelated second inventory.
+
+### 4.1 MCP transport and registration
+
+- code_intelligence_mcp/server.py is the local STDIO JSON-RPC MCP entry point.
+- server.list_tools() combines the extended tool registry and the additional orchestration registry.
+- server.call_tool() dispatches orchestration tools first and otherwise dispatches through the extended registry.
+- The local server handles initialize, ping, tools/list, tools/call, resources/list/read and prompts/list/get.
+- code_intelligence_mcp/cloud.py is the FastAPI cloud host. It wraps the same tool registries for the cloud API and remote POST /mcp endpoint.
+- The cloud MCP handler supports MCP JSON-RPC methods for tools, resources and prompts. It checks request size and content/accept headers and returns JSON-RPC responses.
+- code_intelligence_mcp/skills.py dynamically discovers folders containing SKILL.md, publishes them as MCP resources and exposes skill prompts. Skill names are constrained to lowercase hyphen-separated slugs.
+
+### 4.2 Tool implementation modules
+
+The reviewed server registry contains 80 tools, grouped as follows:
+
+**core.py — 12 base code intelligence tools**
+analyze_code, review_code, create_test_plan, compare_approaches, run_tests, inspect_project, read_project_file, inspect_dependencies, analyze_complexity, inspect_git_changes, explain_error, check_code_secrets.
+
+**extended.py — 8 additional workspace tools**
+search_project, find_symbols, inspect_project_guidance, inspect_ci_workflows, inspect_git_history, check_toolchain, run_quality_check, write_project_file.
+
+**advanced.py — 17 advanced repository intelligence tools**
+inspect_tree, read_project_files, inspect_test_inventory, inspect_coverage_report, inspect_api_surface, inspect_config_surface, inspect_docker_security, inspect_package_scripts, inspect_todo_debt, inspect_change_impact, inspect_file_history, inspect_dependency_risk, inspect_docs_links, inspect_duplicate_blocks, inspect_python_import_graph, inspect_error_handling, inspect_json_toml.
+
+**memory.py — 5 persistent-memory tools**
+memory_save, memory_search, memory_list, memory_delete, memory_stats.
+
+**failure_triage.py — 1 test-output parser**
+triage_test_failures.
+
+**call_graph.py — 1 Python call-site tool**
+find_python_callers.
+
+**project_audit.py — 24 read-only repository audit tools**
+project_tree, file_inventory, find_todos, inspect_test_layout, inspect_python_imports, detect_python_import_cycles, inspect_python_exports, inspect_env_templates, inspect_gitignore, inspect_docker_config, inspect_compose_files, inspect_ci_jobs, inspect_changelog, inspect_license, inspect_git_status, inspect_git_diff, inspect_git_remotes, inspect_lockfiles, inspect_security_policy, inspect_precommit, inspect_editor_config, inspect_api_routes, inspect_dependency_lockfiles, project_metrics.
+
+**orchestration.py — 12 composite engineering checks**
+inspect_ci_security, inspect_sql_migrations, inspect_lockfile_alignment, inspect_test_quality, inspect_environment_contract, inspect_web_accessibility, inspect_dead_code_candidates, inspect_release_readiness, inspect_large_files, inspect_migration_inventory, inspect_i18n_parity, inspect_project_health.
+
+The total is 12 + 8 + 17 + 5 + 1 + 1 + 24 + 12 = 80. The registry count is a source-code inventory, not proof that all future target functionality exists or that every tool has been live-tested in a deployed instance.
+
+### 4.3 What the existing tools actually do
+
+The current implementation covers:
+- Bounded static source review and heuristic code analysis.
+- Python AST parsing for selected symbol, complexity, import and call-site operations.
+- Approximate lexical scans for selected non-Python languages.
+- Repository tree, file, manifest, lockfile, configuration and dependency inspection.
+- Git status, diffs, remotes and history inspection.
+- Test layout/coverage inventory and parsing of supplied pytest, unittest, Jest or generic test output.
+- CI configuration, workflow permissions, Docker settings, migration files, environment contracts and release readiness checks.
+- Local memory save/search/list/delete/statistics.
+- A small set of explicitly described test/quality execution and file-write operations.
+
+A lot of the analysis is intentionally heuristic. Tool results and descriptions should say when a check is approximate, read-only, static or incomplete. For example, finding coverage.xml reads an existing report; it does not execute tests. Parsing failed test output does not prove the root cause. Dependency-risk checks inspect local declarations and do not imply a live CVE database lookup. Static call-site lookup can miss dynamic dispatch and aliasing.
+
+### 4.4 Safety and bounded operations in the code
+
+The core module uses bounded file sizes and repository traversal limits, skips common generated/vendor directories, rejects symlink/path escapes for project-relative file operations and redacts detected secret patterns from returned content. The reviewed defaults include a 1 MB per-file read/analysis bound and a 5,000-file traversal bound.
+
+The project deliberately distinguishes static inspection from code execution:
+- Most repository audit and orchestration tools are read-only.
+- run_tests executes test commands and is not a sandbox.
+- run_quality_check invokes a fixed allowlist of quality commands, but project tooling can still execute project-controlled configuration/scripts.
+- write_project_file is disabled unless CODE_INTELLIGENCE_ALLOW_WRITES=1 is set, and updates require an expected SHA-256 to avoid overwriting a file changed since inspection.
+- Cloud tools run with the permissions of the service user. The container is not a security sandbox.
+- Imported repository content must be treated as untrusted. Only trusted code should be used with execution tools; stronger isolation is a separate future design requirement.
+
+Do not broaden tool privileges casually. Destructive, external, costly or production-impacting operations need explicit approval and appropriate controls.
+
+### 4.5 Current local memory implementation
+
+memory.py is a transport-independent SQLite memory store, schema version 2. It currently supports the categories fact, preference, architecture, decision, fix, failed_approach, progress, blocker, lesson, handover and correction. It validates/bounds content and redacts several credential formats before persistence. It deduplicates identical entries and provides search/list/delete/statistics tools.
+
+Important limitations:
+- This is local SQLite memory, not OneDrive-backed memory.
+- The current implementation reports encrypted=false; the SQLite database is not encrypted by this package.
+- In the cloud template it is stored under /data, which has no persistent volume.
+- Therefore it must not be described as durable cloud memory today.
+- No refresh token or secret should be stored in the database or OneDrive folder.
+
+## 5. The 45 current specialist skills
+
+The reviewed branch contains 45 SKILL.md files, dynamically discoverable by skills.py:
+
+1. adversarial-verification
+2. api-contract-audit
+3. api-evolution
+4. architecture-design
+5. architecture-mapping
+6. autonomous-workflow
+7. change-impact-analysis
+8. ci-pipeline-audit
+9. code-review-security
+10. coding-orchestrator
+11. container-security-audit
+12. debugging-root-cause
+13. dependency-risk-audit
+14. dependency-supply-chain-audit
+15. documentation-engineering
+16. implementation-and-refactoring
+17. incident-debugging
+18. orchestration-engine
+19. performance-engineering
+20. performance-investigation
+21. persistent-memory
+22. project-audit
+23. prompt-and-model-strategy
+24. python-call-tracing
+25. python-import-graph
+26. quality-gates
+27. reasoning-audit
+28. reasoning-quality
+29. refactor-performance
+30. release-documentation
+31. release-engineering
+32. release-readiness
+33. repository-intelligence
+34. repository-navigation
+35. secrets-configuration-audit
+36. secure-implementation
+37. secure-supply-chain
+38. test-coverage-design
+39. test-failure-triage
+40. test-intelligence
+41. test-strategy
+42. testing-quality
+43. tool-capability-orchestration
+44. tool-orchestration
+45. workflow-customisation
+
+The end target is 100+ real specialist skills. New skills should fill genuine capability gaps, not duplicate these with slightly different wording. Skills should guide the model on when to use tools, evidence required, workflows, safety boundaries, verification, outputs and common failure modes.
+
+## 6. Repository changes and design decisions already present
+
+The project has evolved from earlier local companion and tunnel-oriented work toward a remote Azure-hosted MCP service.
+
+The latest reviewed branch is feat/azure-students-zero-cost. The public repository's PR #3 is titled "Prepare Code Intelligence Studio for Azure for Students hosting". At the review snapshot it was open and draft, with head feat/azure-students-zero-cost and base feat/code-intelligence-cloud-installer. It had 14 commits and was reported mergeable/clean by GitHub. Do not silently retarget or merge it; inspect current PR status before changing it.
+
+Changes present in this branch include:
+- Azure Container Apps Consumption Bicep template at azure/main.bicep.
+- Cloud validation workflow at .github/workflows/cloud-validation.yml, including Python compile/test steps, PWA JavaScript/manifest checks, Docker build and Bicep validation.
+- Removal of Oracle and Fly.io usage-billed deployment alternatives from the intended cloud path.
+- Updated 0.8.0 plugin metadata and README statements about the actual current authentication and storage limitations.
+- STORAGE-ARCHITECTURE.md describing the separate OneDrive app-folder design.
+- OAUTH-AND-INSTALLER.md specifying the ChatGPT OAuth contract and intended installer.
+- Dockerfile for the FastAPI/PWA/MCP service.
+
+The current branch's README accurately warns that remote /mcp still uses a fixed bearer token and is not ChatGPT OAuth-ready; it also warns that container snapshots and SQLite can be lost because persistent storage is not configured.
+
+### Known stale documentation/workflow items requiring cleanup
+
+These must be checked and resolved before declaring the project ready:
+- .github/workflows/windows-installer.yml still refers to old deployment paths and old Fly.io/Oracle installer artefacts. It expects Deploy-Code-Intelligence-Studio.ps1, Install-Code-Intelligence-Studio.ps1 and an Oracle deployer that are not present in the reviewed branch tree. Its trigger branches also do not align with the currently reviewed PR head/base. Treat this workflow as stale/broken until rewritten or removed and CI confirms it.
+- Root WINDOWS-INSTALLER.md describes a different older 0.7.4 Windows local companion setup using an OpenAI Secure MCP Tunnel ID and runtime API key. That is not the desired Azure-hosted OAuth/OneDrive one-run installer. The script it documents is not present in the reviewed branch tree. Reconcile or clearly archive this legacy document.
+- The cloud-validation workflow's PR target branches should be checked against the active PR base. In the reviewed snapshot it targets main and feat/windows-web-companion-v0.8.0, while PR #3 targets feat/code-intelligence-cloud-installer. Push validation may still occur on the feature branch, but PR-trigger alignment needs fixing.
+- Keep old tunnel-based/local companion documentation from being confused with the new remote-hosted endpoint. The new target should not depend on a home PC, tunnel daemon or manually managed static bearer secret.
+
+## 7. Exact current implementation status at the review snapshot
+
+| Area | State | What is actually present |
+|---|---|---|
+| Local MCP STDIO | Implemented in source | JSON-RPC MCP server and local tool/skill registries |
+| Registered MCP tools | Implemented in source | 80 registered tools; target is 100+ |
+| Specialist skills | Implemented in source | 45 SKILL.md folders exposed through resources/prompts; target is 100+ |
+| Cloud FastAPI/PWA | Implemented in source | Login, workspace import, tools/skills APIs and POST /mcp |
+| GitHub repository import | Implemented in source | Repository listing/import and bounded ZIP extraction |
+| Azure hosting template | Present, not deployed | Consumption Container Apps Bicep and Docker image design |
+| Azure billing guardrails | Documented/design | Must verify actual student subscription limit before deployment |
+| ChatGPT OAuth | Not implemented | Requirements documented; current endpoint is static bearer auth |
+| OneDrive OAuth/Graph | Not implemented | Storage folder/layout and delegated-permission design documented |
+| Durable OneDrive memory | Not implemented | Current memory remains unencrypted SQLite |
+| Storage provider abstraction | Not implemented | Local filesystem/database are still used |
+| One-run cloud installer | Not implemented on reviewed branch | Requirements documented; no current Install-CIS.ps1 entry point |
+| Live cloud deployment | Not done | No Azure resources had been created at PR #3 review |
+| Live ChatGPT connection test | Not done | OAuth not implemented |
+| Live OneDrive persistence/recovery test | Not done | Graph provider not implemented |
+| CI health | Must verify live | Workflow definitions exist; do not assume a green run without inspecting it |
+
+The repository contains tests for advanced tools, call graph, cloud routes/security, extended tools, memory, orchestration, packaging, project audit and failure triage:
+- tests/test_advanced.py
+- tests/test_call_graph.py
+- tests/test_cloud.py
+- tests/test_extended.py
+- tests/test_memory.py
+- tests/test_orchestration.py
+- tests/test_package.py
+- tests/test_project_audit.py
+- tests/test_triage.py
+
+The presence of tests does not prove they currently pass. Check actual GitHub Actions results and run or inspect the relevant tests before claiming verification.
+
+## 8. Required end-to-end user experience
+
+The finished project should work as follows:
+
+1. The project owner downloads one installer file on Windows and runs it.
+2. The installer verifies prerequisites and opens official Azure and GitHub sign-in in the browser.
+3. It confirms that the Azure subscription is the intended Azure for Students offer and that its spending limit is enabled. It refuses to proceed if the hard billing protection is absent or cannot be confirmed.
+4. It checks GitHub repository access and deployment permissions, configures OIDC federation and invokes the repository's CI deployment process.
+5. Azure Container Apps receives the CIS container and starts the HTTPS endpoint using only the approved Consumption configuration.
+6. The user connects their separate 1 TB OneDrive account through a Microsoft OAuth consent flow. The installer/application confirms which account is connected and creates the app-specific CIS folder.
+7. CIS tests reading/writing a harmless OneDrive file, verifies round-trip content, validates restart recovery and confirms that important data is not dependent on container-local storage.
+8. The service exposes correct OAuth metadata and a standards-compliant ChatGPT authorization flow. The user adds its remote MCP URL through ChatGPT's supported connection flow and completes OAuth consent. No manually generated static bearer token is required.
+9. ChatGPT can discover the complete tool inventory and specialist skills, read the skills it needs, call tools and receive structured evidence. The tool and skill counts each exceed 100 and match the live registry.
+10. When the user changes device—from Windows to Android, for example—the remote service and OneDrive data remain independent of the original PC. Access still depends on the relevant ChatGPT client surface supporting that MCP connection.
+11. When the Azure student credit/spending limit stops the service, CIS does not create a paid fallback. Durable project data remains in OneDrive and can be used again if the permitted hosting becomes available.
+
+## 9. Release gates and definition of done
+
+Do not call the project complete until all of these gates pass.
+
+### A. Capability quality
+- At least 100 genuinely distinct, useful MCP tools are registered, callable and tested.
+- At least 100 genuinely useful specialist skills are individually discoverable and readable.
+- Each tool's schema, description and behaviour agree.
+- No duplicate names, placeholder implementations or misleading claims.
+- Live tools/list count and skill/resource inventory agree with version metadata and documentation.
+
+### B. Security
+- ChatGPT OAuth 2.1 + PKCE is implemented and tested against the actual supported ChatGPT connector flow.
+- Resource/audience, issuer, expiry, scope, redirect URI, one-time code, refresh-token rotation and revocation checks pass.
+- No static fixed bearer credential remains as the remote authentication mechanism.
+- OneDrive OAuth is separate and uses the narrowest supported delegated scope.
+- Secrets are never committed, logged or stored in OneDrive.
+- Repository input is treated as untrusted.
+- Code execution/write operations are explicitly scoped, protected and appropriately isolated or disabled for the remote environment.
+- PWA sessions, cookies, API endpoints, CORS/origin protection, request limits and auth boundaries pass tests.
+
+### C. Durable storage and recovery
+- OneDrive app folder is created on the selected separate account.
+- The user can inspect the data folder from OneDrive.
+- Graph reads/writes, ETag conflict handling, retry limits, deletion, export and restore work.
+- Restart/scale-to-zero/redeployment does not lose accepted durable writes.
+- The app never reports success before a confirmed durable write.
+- Cache and offline queue sizes are bounded.
+
+### D. Hosting and billing
+- Only the approved Azure for Students subscription and Container Apps Consumption resources are created.
+- The subscription spending limit is verified before deployment and remains enabled.
+- No paid add-ons, Pay-As-You-Go upgrade or paid fallback path exists.
+- Scale-to-zero and single-replica configuration are verified on the live app.
+- If credit is exhausted, fail closed/suspend rather than generating an out-of-pocket charge.
+- Do not promise free forever or 100% uptime.
+
+### E. Installer and interoperability
+- One-run installer works from a clean supported Windows machine.
+- It is repeatable and safe to re-run.
+- Browser sign-in and consent flows are clear and never ask for raw passwords in script prompts.
+- It stops safely on failed preconditions.
+- It displays a valid public HTTPS MCP URL.
+- Live MCP initialize, tools/list, resources/list/read, prompts/list/get and representative tools/calls pass.
+- ChatGPT completes OAuth and uses the service on each claimed supported client surface.
+- OneDrive round-trip and restart persistence tests pass.
+- Rollback only removes CIS-created resources after explicit confirmation.
+
+### F. Repository quality
+- Remove stale tunnel, Oracle, Fly.io and obsolete installer artefacts that conflict with the new design.
+- Keep one canonical deployment workflow and one canonical installer.
+- Align workflow triggers with actual branch/PR strategy.
+- Ensure all links, paths, artifact names and commands match the repository.
+- Unit tests, security tests, static checks, container build and Bicep validation pass in Actions.
+- Update versioned docs and metadata from actual live counts and tested state.
+
+## 10. Recommended implementation order
+
+1. Reconcile stale installer/workflow files and align CI triggers before relying on CI as a quality gate.
+2. Audit the current 80-tool registry for duplicates, weak functionality, poor schemas and missing high-value engineering capabilities.
+3. Add and test the next genuinely useful tool/skill groups until both independent 100+ targets are reached.
+4. Build the storage-provider interface and implement OneDrive Graph app-folder access, starting with safe OAuth, manifest, ETag writes, conflict handling and restart recovery.
+5. Implement the ChatGPT-compatible OAuth authorization server/resource metadata and protect the remote MCP endpoint; remove fixed bearer configuration.
+6. Add integration and security tests for ChatGPT OAuth and the separate OneDrive identity.
+7. Implement the idempotent Install-CIS.ps1 around Azure/GitHub OIDC and Microsoft sign-in, with billing preflight and safe rollback.
+8. Verify Azure template and deployment in the authorised student subscription without adding paid resources.
+9. Run full live acceptance tests, then publish a clearly versioned release and update all advertised counts/status.
+10. Only then describe CIS as one-run installable, OneDrive-persistent and ChatGPT OAuth-compatible.
+
+## 11. Engineering and collaboration rules for future work
+
+- Begin by reading this file, the current README, relevant architecture docs, the exact code and the current branch/PR. This document is context, not a substitute for checking source.
+- Work on the active feature branch unless the user explicitly changes direction. Never silently switch base branches, merge, retarget or force-push.
+- Prefer real code and verified tests over adding more plans/specifications once a design is sufficiently clear.
+- Do not ask the user to repeat requirements already recorded here.
+- Avoid unnecessary local/hosted alternatives, dependencies, abstractions and files. Do not add Oracle, Fly.io, Cloudflare or tunnels as fallback choices unless the user explicitly changes the decision.
+- Make concise, cohesive changes that fit existing module boundaries. Reuse existing helpers and registries where appropriate; avoid duplicated dispatch and repeated functionality.
+- Use precise descriptions: static heuristic is not a full audit; parsing is not execution; tests being present is not proof they passed; docs are not implementations; an Azure template is not a deployment; local SQLite is not durable OneDrive storage.
+- Inspect tool permissions and side effects before enabling them remotely.
+- Keep credentials out of source, outputs, chat logs, command lines, OneDrive and generated documentation.
+- Verify every claim against source, CI results or live service results. Report blockers and failed checks honestly.
+- Use a decision/evidence handoff for major changes: what changed, exact paths, commit, tests run and results, what remains and why.
+- Never reduce the user's 100+ tools AND 100+ skills requirement to a combined total.
+
+## 12. Important distinctions to preserve
+
+1. **ChatGPT model vs CIS tools:** ChatGPT remains the model and conversational reasoning interface. CIS is an external MCP capability and memory service.
+2. **Tool count vs skill count:** 100+ tools and 100+ skills are separate targets.
+3. **OAuth bearer header vs static bearer secret:** OAuth bearer access tokens are normal; a manually fixed secret is not OAuth.
+4. **Azure account vs OneDrive account:** They may be different Microsoft identities and must have separate authentication.
+5. **Azure credit vs free hosting:** Student credit may be used; the £0.00 requirement is about preventing out-of-pocket charges, not promising unlimited zero-consumption compute.
+6. **Scale-to-zero vs durable data:** Scale-to-zero saves idle compute but does not preserve local container data.
+7. **Memory source code vs durable cloud memory:** SQLite tools exist, but current cloud memory is not OneDrive-backed or encrypted.
+8. **Installer specification vs installer implementation:** OAUTH-AND-INSTALLER.md is a target contract. It does not mean Install-CIS.ps1 exists.
+9. **Public repository vs public user data:** The source repository is public; the hosted instance and its memory/projects are intended to remain private to the owner.
+10. **Tool execution vs sandboxing:** Fixed commands and tests can still execute project-controlled code with service-user permissions. Do not call this sandboxed.
+
+---
+
+**Canonical reminder:** Build a genuinely useful, remote, secure, persistent engineering-intelligence MCP service that ChatGPT can use from supported devices, backed by GitHub for code, Azure for tightly capped compute and a separate OneDrive account for durable data. Keep the out-of-pocket cost at £0.00, provide one-run Windows setup, and independently exceed 100 real tools and 100 real skills. Never claim OAuth, OneDrive persistence, live deployment, installer automation or completion until the code and live acceptance tests prove it.

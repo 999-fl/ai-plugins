@@ -11,6 +11,7 @@ import base64
 import copy
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -180,6 +181,65 @@ def _check_same_origin(request: FastAPIRequest) -> None:
         raise HTTPException(status_code=403, detail="Cross-origin request rejected.")
 
 
+def _onedrive_configured() -> bool:
+    return bool(os.environ.get("ONEDRIVE_CLIENT_ID") and os.environ.get("ONEDRIVE_BOOTSTRAP_REFRESH_TOKEN"))
+
+
+def _persist_workspace(workspace_id: str, folder: Path, metadata: dict[str, Any]) -> None:
+    if not _onedrive_configured():
+        return
+    store = onedrive_store._client()
+    store.ensure_folder(f"projects/{workspace_id}")
+    archive_buffer = io.BytesIO()
+    with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for item in sorted(folder.rglob("*")):
+            if item.is_symlink():
+                raise HTTPException(status_code=400, detail="Workspace contains a symlink and cannot be persisted.")
+            if not item.is_file():
+                continue
+            relative = item.relative_to(folder).as_posix()
+            archive.write(item, "workspace/" + relative)
+            if archive_buffer.tell() > MAX_ARCHIVE_BYTES:
+                raise HTTPException(status_code=413, detail="Compressed workspace exceeds the 50 MB OneDrive import limit.")
+    archive_bytes = archive_buffer.getvalue()
+    if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+        raise HTTPException(status_code=413, detail="Compressed workspace exceeds the 50 MB OneDrive import limit.")
+    store.write_file(f"projects/{workspace_id}/workspace.zip", archive_bytes)
+    store.write_file(f"projects/{workspace_id}/metadata.json",
+                     json.dumps(metadata, separators=(",", ":")).encode("utf-8"))
+
+
+def _restore_workspace(workspace_id: str, base: Path) -> Path:
+    if not _onedrive_configured():
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+    store = onedrive_store._client()
+    try:
+        metadata = json.loads(store.read_file(f"projects/{workspace_id}/metadata.json").decode("utf-8"))
+        archive = store.read_file(f"projects/{workspace_id}/workspace.zip")
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=404, detail="Workspace snapshot is unavailable or invalid.") from exc
+    if not isinstance(metadata, dict) or metadata.get("workspace_id") != workspace_id:
+        raise HTTPException(status_code=404, detail="Workspace metadata does not match its identifier.")
+    stage = base / (workspace_id + ".restore")
+    final = base / workspace_id
+    if stage.is_symlink() or final.is_symlink():
+        raise HTTPException(status_code=404, detail="Workspace path is not valid.")
+    shutil.rmtree(stage, ignore_errors=True)
+    stage.mkdir(mode=0o700)
+    try:
+        safe_extract_zip(archive, stage)
+        repo = stage / "repo"
+        if not repo.is_dir() or not (stage / "metadata.json").is_file():
+            raise HTTPException(status_code=400, detail="OneDrive workspace archive is incomplete.")
+        (stage / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        (stage / "metadata.json").chmod(0o600)
+        stage.rename(final)
+    except Exception:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    return final / "repo"
+
+
 def _workspace_path(workspace_id: str) -> Path:
     if not isinstance(workspace_id, str) or not re.fullmatch(r"[0-9a-f]{32}", workspace_id):
         raise HTTPException(status_code=404, detail="Workspace not found.")
@@ -187,8 +247,10 @@ def _workspace_path(workspace_id: str) -> Path:
     candidate = base / workspace_id
     if candidate.is_symlink():
         raise HTTPException(status_code=404, detail="Workspace not found.")
+    if not candidate.is_dir():
+        return _restore_workspace(workspace_id, base)
     folder = candidate.resolve()
-    if not folder.is_relative_to(base) or not folder.is_dir():
+    if not folder.is_relative_to(base):
         raise HTTPException(status_code=404, detail="Workspace not found.")
     metadata_path = folder / "metadata.json"
     repo_path = folder / "repo"
@@ -198,6 +260,7 @@ def _workspace_path(workspace_id: str) -> Path:
 
 
 def _workspace_metadata(workspace_id: str) -> dict[str, Any]:
+    _workspace_path(workspace_id)
     folder = _workspace_dir() / workspace_id
     try:
         data = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
@@ -207,17 +270,29 @@ def _workspace_metadata(workspace_id: str) -> dict[str, Any]:
 
 
 def list_workspaces() -> list[dict[str, Any]]:
-    results: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
     for folder in sorted(_workspace_dir().iterdir()):
         if not folder.is_dir() or folder.is_symlink() or not re.fullmatch(r"[0-9a-f]{32}", folder.name):
             continue
         try:
             item = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-            if (folder / "repo").is_dir():
-                results.append(item)
+            if (folder / "repo").is_dir() and item.get("workspace_id") == folder.name:
+                by_id[folder.name] = item
         except (OSError, ValueError, TypeError):
             continue
-    return sorted(results, key=lambda row: row.get("created_at", ""), reverse=True)
+    if _onedrive_configured():
+        remote = onedrive_store._client().list_folder("projects")
+        for entry in remote["items"]:
+            workspace_id = entry.get("name", "")
+            if not entry.get("is_folder") or not re.fullmatch(r"[0-9a-f]{32}", workspace_id) or workspace_id in by_id:
+                continue
+            try:
+                item = json.loads(onedrive_store._client().read_file(f"projects/{workspace_id}/metadata.json").decode("utf-8"))
+                if isinstance(item, dict) and item.get("workspace_id") == workspace_id:
+                    by_id[workspace_id] = item
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                continue
+    return sorted(by_id.values(), key=lambda row: row.get("created_at", ""), reverse=True)
 
 
 class _GitHubRedirectHandler(HTTPRedirectHandler):
@@ -427,6 +502,7 @@ def import_github_repository(owner: str, repo: str, ref: str | None, token: str 
         (stage / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         (stage / "metadata.json").chmod(0o600)
         stage.rename(final)
+        _persist_workspace(workspace_id, final, metadata)
         return metadata
     except Exception:
         shutil.rmtree(stage, ignore_errors=True)

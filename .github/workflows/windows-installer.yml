@@ -55,6 +55,86 @@ jobs:
           }
           Write-Host 'Embedded tray controller PowerShell syntax parsed successfully.'
 
+      - name: Validate official tunnel-client config and command
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/openai/tunnel-client/releases/latest' -Headers @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'CodeIntelligenceStudio-CI' }
+          $asset = $release.assets | Where-Object { $_.name -match '^tunnel-client-v[^/]+-windows-amd64\.zip
+        shell: pwsh
+        run: |
+          Set-Location (Join-Path $env:GITHUB_WORKSPACE 'Code Intelligence Studio')
+          $env:PYTHONPATH = (Get-Location).Path
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish single-file installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Code-Intelligence-Studio-Windows-Installer
+          path: Install-Code-Intelligence-Studio.ps1
+          if-no-files-found: error
+ } | Select-Object -First 1
+          if (-not $asset -or $asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})
+        shell: pwsh
+        run: |
+          Set-Location (Join-Path $env:GITHUB_WORKSPACE 'Code Intelligence Studio')
+          $env:PYTHONPATH = (Get-Location).Path
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish single-file installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Code-Intelligence-Studio-Windows-Installer
+          path: Install-Code-Intelligence-Studio.ps1
+          if-no-files-found: error
+) { throw 'Official tunnel-client Windows asset or SHA-256 digest was not published.' }
+          $expected = $Matches[1].ToLowerInvariant()
+          $zip = Join-Path $env:RUNNER_TEMP 'tunnel-client-ci.zip'
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -TimeoutSec 180
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw 'Official tunnel-client release checksum did not match.' }
+          $extract = Join-Path $env:RUNNER_TEMP 'tunnel-client-ci'
+          Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+          $client = Get-ChildItem -LiteralPath $extract -Filter 'tunnel-client.exe' -File -Recurse | Select-Object -First 1
+          if (-not $client) { throw 'Verified tunnel-client archive did not contain tunnel-client.exe.' }
+
+          $python = (& python -c 'import sys; print(sys.executable)').Trim().Replace('\', '/')
+          if (-not $python -or -not (Test-Path -LiteralPath $python.Replace('/', '\'))) { throw 'Python executable could not be resolved for the MCP command smoke test.' }
+          $logFile = (Join-Path $env:RUNNER_TEMP 'tunnel-client-ci.ndjson').Replace('\', '/')
+          $configFile = Join-Path $env:RUNNER_TEMP 'tunnel-client-ci.yaml'
+          $config = @(
+            'config_version: 1'
+            'control_plane:'
+            '  tunnel_id: tunnel_0123456789abcdef0123456789abcdef'
+            '  api_key: env:CONTROL_PLANE_API_KEY'
+            'log:'
+            '  level: info'
+            '  format: json'
+            "  file: '$logFile'"
+            'health:'
+            '  listen_addr: 127.0.0.1:0'
+            'mcp:'
+            '  commands:'
+            '    - channel: main'
+            "      command: '""$python"" -m code_intelligence_mcp'"
+          ) -join [Environment]::NewLine
+          Set-Content -LiteralPath $configFile -Value $config -Encoding UTF8
+
+          $env:CONTROL_PLANE_API_KEY = 'sk-test-not-a-real-credential-for-config-validation'
+          $env:TUNNEL_CLIENT_CONFIG = $configFile
+          $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'Code Intelligence Studio'
+          try {
+            & $client.FullName doctor --explain
+            if ($LASTEXITCODE -ne 0) { throw "Official tunnel-client rejected the generated config (exit code $LASTEXITCODE)." }
+          }
+          finally {
+            Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue
+            Remove-Item Env:TUNNEL_CLIENT_CONFIG -ErrorAction SilentlyContinue
+            Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+          }
+          Write-Host "Official tunnel-client $($release.tag_name) accepted the Windows stdio config and executable command."
+
       - name: Run Code Intelligence Studio unit tests
         shell: pwsh
         run: |

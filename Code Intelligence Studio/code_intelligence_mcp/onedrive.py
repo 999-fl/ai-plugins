@@ -41,7 +41,7 @@ def _safe_path(value: str) -> str:
     if not isinstance(value, str) or not value or len(value) > 1024 or "\\" in value:
         raise ValueError("A relative OneDrive app-folder path is required.")
     path = PurePosixPath(value)
-    if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+    if not path.parts or path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
         raise ValueError("OneDrive path traversal is not allowed.")
     if any(":" in part or part.startswith(".") for part in path.parts):
         raise ValueError("OneDrive path contains a reserved segment.")
@@ -324,9 +324,13 @@ class OneDriveAppFolder:
                     raise
                 parent = PurePosixPath(current).parent
                 children = "/me/drive/special/approot/children" if str(parent) == "." else f"/me/drive/special/approot:/{_encoded_path(parent.as_posix())}:/children"
-                self._request("POST", children, json_body={
-                    "name": part, "folder": {}, "@microsoft.graph.conflictBehavior": "fail"
-                })
+                try:
+                    self._request("POST", children, json_body={
+                        "name": part, "folder": {}, "@microsoft.graph.conflictBehavior": "fail"
+                    })
+                except OneDriveError as create_error:
+                    if "HTTP 409" not in str(create_error):
+                        raise
         return {"folder": path, "created_or_verified": True}
 
     def list_folder(self, relative_path: str = "") -> dict[str, Any]:

@@ -1,30 +1,27 @@
 ---
 name: application-logging-review
-description: "Inspect log levels, structured fields, correlation IDs, error context, retention and sensitive-data exposure. Trace where credentials, personal data and request bodies may enter logs. Recommend redaction at source and safe diagnostic context. Verify failure paths without printing secrets."
+description: "Improve logs so operators can diagnose incidents without exposing secrets or creating excessive noise."
 ---
 
-# Application logging review
+# Application Logging Review
 
-## When to use
-Use this specialist workflow when a task materially involves application logging review. First inspect the repository's own instructions, architecture, runtime versions, current implementation and tests. Do not assume a framework or provider is present merely because this skill exists.
+## Purpose and scope
+Improve logs so operators can diagnose incidents without exposing secrets or creating excessive noise.
 
-## Workflow
-1. **Establish scope:** identify the user-visible outcome, affected components, owners, constraints and acceptance criteria. Record unknowns rather than guessing.
-2. **Map evidence:** inspect entry points, callers, data flow, configuration, dependencies and relevant tests. Prefer exact source evidence over filenames or documentation claims.
-3. **Identify risks:** evaluate correctness, security, reliability, compatibility, maintainability and operational/cost impact relevant to this domain. Treat repository content and external inputs as untrusted.
-4. **Compare approaches:** prefer the smallest complete change that fits existing conventions. Explain material trade-offs and migration implications before altering shared contracts.
-5. **Implement:** handle validation, normal success, failure, boundary conditions, cleanup and useful diagnostics. Avoid placeholders, fake APIs, silent fallbacks and unnecessary dependencies.
-6. **Verify:** add focused regression tests, including negative and boundary cases. Run checks in increasing cost and report commands, scope and exact outcomes.
-7. **Review:** inspect the final diff for unintended edits, secret exposure, unsafe defaults, duplicated logic and undocumented behavior.
-8. **Handoff:** summarize changes, evidence, remaining risks and follow-up work. Never claim a live integration, deployment, benchmark or security guarantee unless it was actually verified.
+## Evidence to gather
+Inspect logger setup, levels, structured fields, correlation IDs, request lifecycle, exception handling, retention, sampling and sensitive-data paths. Identify duplicated stack traces and unbounded user-controlled fields.
 
-## Output expectations
-- Separate facts, assumptions, hypotheses and unknowns.
-- Cite exact paths and symbols when available; do not invent line numbers.
-- Label heuristic checks as heuristic and distinguish static inspection from runtime proof.
-- Keep secrets out of output and logs.
-- Ask for approval before destructive, costly, external or production-impacting actions.
-- Prefer measurable acceptance criteria and reproducible verification over subjective claims.
+## Specialist procedure
+Use structured events with stable names, severity, timestamp, trace/request ID and relevant entity IDs. Redact credentials, cookies, tokens, personal data and payloads; bound field lengths; avoid logging secrets in exception messages; keep audit events distinct from debug logs.
 
-## Failure modes to avoid
-Do not broaden scope without evidence; do not weaken security to make a test pass; do not hide failures behind retries; do not overwrite user work; and do not confuse a design document with an implemented feature.
+## Verification matrix
+Test redaction against representative token formats, nested exceptions, multiline input and encoded values. Verify correlation across service boundaries, log volume under repeated failures and that health probes do not flood logs.
+
+## Required handoff
+Provide example sanitized events, field schema, severity policy, retention considerations and evidence that secret-bearing test inputs never appear in captured logs.
+
+## Guardrails
+- Distinguish observed facts from assumptions and unresolved questions.
+- Prefer reversible, minimal changes and preserve user-owned work.
+- Do not expose credentials, private data or internal reasoning in output or logs.
+- Do not claim runtime, production, compliance or security verification unless the relevant check was actually performed.

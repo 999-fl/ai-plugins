@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - feat/azure-students-zero-cost
-  pull_request:
   workflow_dispatch:
 
 permissions:

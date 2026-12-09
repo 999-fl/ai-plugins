@@ -839,7 +839,6 @@ async def tool_call(request: FastAPIRequest):
 
 @app.post("/mcp")
 async def mcp_endpoint(request: FastAPIRequest):
-    _require_mcp_oauth(request)
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "application/json":
         raise HTTPException(status_code=415, detail="MCP requests must use application/json.")
@@ -852,6 +851,25 @@ async def mcp_endpoint(request: FastAPIRequest):
         raise HTTPException(status_code=400, detail="Invalid JSON-RPC request.")
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
         raise HTTPException(status_code=400, detail="Expected one JSON-RPC 2.0 message.")
+
+    # Discovery and static skill resources are public. Every actual tool invocation
+    # requires OAuth; the result metadata triggers ChatGPT's per-tool linking UI.
+    if message.get("method") == "tools/call":
+        try:
+            _require_mcp_oauth(request)
+        except HTTPException as exc:
+            if exc.status_code != 401:
+                raise
+            metadata = os.environ.get("PUBLIC_ORIGIN", "").rstrip("/") + "/.well-known/oauth-protected-resource"
+            description = "OAuth access token is required." if "required" in str(exc.detail) else "OAuth access token is invalid or expired."
+            challenge = f'Bearer resource_metadata="{metadata}", scope="cis:tools", error="invalid_token", error_description="{description}"'
+            result = {
+                "content": [{"type": "text", "text": "Authentication required: " + description}],
+                "_meta": {"mcp/www_authenticate": [challenge]},
+                "isError": True,
+            }
+            return JSONResponse(_jsonrpc_reply(message.get("id"), result=result))
+
     response = await run_in_threadpool(_mcp_handle, message)
     if response is None:
         return Response(status_code=202)

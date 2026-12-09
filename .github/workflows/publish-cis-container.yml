@@ -3,9 +3,12 @@ name: Publish Code Intelligence Studio container
 on:
   push:
     branches:
-      - feat/azure-students-zero-cost
       - main
   workflow_dispatch:
+
+concurrency:
+  group: cis-container-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

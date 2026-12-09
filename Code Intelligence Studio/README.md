@@ -7,9 +7,9 @@ ChatGPT-first engineering intelligence for repository investigation, implementat
 
 ## Cloud PWA (0.8.0)
 
-The cloud edition adds an authenticated Android-first PWA, remote read-only tool API, bounded GitHub repository snapshot import, persistent volume storage and an optional stateless HTTP MCP compatibility endpoint. It is designed for a private single-owner deployment and does not require a home PC to remain powered on.
+The cloud edition adds an authenticated Android-first PWA, a remote API exposing the complete registered tool catalogue, bounded GitHub repository snapshot import, persistent volume storage and an optional HTTP MCP endpoint. It is designed for a private single-owner deployment and does not require a home PC to remain powered on.
 
-See [CLOUD-DEPLOYMENT.md](CLOUD-DEPLOYMENT.md) for Docker and Fly.io deployment instructions. The hosted service deliberately disables repository writes, test/build execution and host inspection until those operations can be isolated in a disposable sandbox. Imported snapshots and SQLite memory remain private to the deployment; SQLite is not encrypted by this package. This is an early single-owner release, not a multi-user SaaS or a permanently free hosting guarantee.
+Run [Deploy-Code-Intelligence-Studio.ps1](../Deploy-Code-Intelligence-Studio.ps1) on Windows for the guided one-file cloud deployment, then install the HTTPS PWA on Android or Windows. See [CLOUD-DEPLOYMENT.md](CLOUD-DEPLOYMENT.md) for details. Cloud file-write and test/quality tools execute with the service user's permissions; this is not a disposable sandbox. Only import trusted repositories and review tool arguments. Imported snapshots and SQLite memory remain private to the deployment; SQLite is not encrypted by this package. This is an early single-owner release, not a multi-user SaaS or a permanently free hosting guarantee.
 
 The PWA can be installed from Chrome on Android using Install app / Add to Home screen, and is also usable from Windows and any modern browser. ChatGPT's native Android app does not currently support connecting a custom MCP server, so the PWA is the Android user interface; the optional MCP endpoint is for compatible MCP clients.
 

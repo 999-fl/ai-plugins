@@ -1,61 +1,54 @@
 # Code Intelligence Studio — Cloud deployment
 
-## What this release provides
+## Installation
 
-This is an early, private, single-owner cloud deployment of Code Intelligence Studio 0.8.0.
+Use the one-file guided installer at the repository root: Deploy-Code-Intelligence-Studio.ps1. It provisions the Fly.io app, persistent volume, required secrets, remote build, deployment and HTTPS health check. See [CLOUD-INSTALLER.md](../CLOUD-INSTALLER.md).
 
-- A responsive installable web app (PWA) for Android, Windows, tablets and desktop browsers.
-- A persistent cloud volume for imported repository snapshots and the existing SQLite memory engine.
-- GitHub repository import with a fine-grained token held in the browser session.
-- A restricted set of read-only engineering tools.
-- An optional stateless HTTP MCP endpoint at /mcp using the legacy JSON-RPC tool lifecycle.
+The cloud service remains available while your Windows PC is off. Android and Windows connect to the same HTTPS PWA. Android does not run PowerShell; install the PWA from Chrome after the cloud installer prints the service URL.
 
-The service does not require your home PC or laptop to be powered on.
+## What the cloud edition exposes
 
-## Important limits
+- Authenticated Android-first PWA for repository workspaces.
+- Complete registered engineering tool catalogue, including supported file mutation and test/quality execution.
+- Specialist skills discoverable as MCP resources/prompts and authenticated REST endpoints.
+- Bounded GitHub repository import into private persistent workspaces.
+- Optional HTTP MCP endpoint at /mcp, protected by a separate bearer token.
+- Persistent volume for repository snapshots and SQLite memory.
 
-This deployment is intentionally read-only. It does not push commits or pull requests, write repository files, run tests, build code, install dependencies, execute shell commands or inspect the container host. Those features need a separate disposable sandbox worker before they are safe to expose.
+The current registry is 56+ engineering tools and 38 specialist skills. These are immediately discoverable by a connected MCP client; skills are loaded on demand rather than injected wholesale into the model context. The model/client must actually request the skill resources and invoke tools. This package does not itself provide a hosted LLM, paid model API, or automatic subagent runtime.
 
-The first version is one private owner account, not a public multi-user SaaS. Repository snapshots and the memory database are stored on the mounted volume. The existing SQLite memory engine does not encrypt its database; restrict access to the Fly application and its volume, and do not import repositories containing data you are not comfortable storing on that service. Common secret-like files are skipped at import and code-output redaction is best-effort, not a substitute for secret management.
+## Execution and security
 
-Imports are limited to a 50 MB compressed archive, 100 MB of extracted files, 5,000 files and 1 MB per file. Large files and common generated/vendor folders are skipped. Source snapshots are not automatically refreshed when GitHub changes.
+This is a private single-owner deployment, not a multi-user SaaS. Authentication, workspace-ID resolution, path validation, bounded repository import and request limits remain enabled.
 
-## Deploy to Fly.io
+Cloud tools that modify files or execute configured tests/quality commands run with the cloud service user's permissions. They are not isolated in a disposable sandbox. Imported source code is untrusted: only import repositories you trust, inspect tool arguments before execution, and do not expose the service to other users. Do not use this deployment as a public shared coding service until per-user authorization and disposable execution workers are implemented.
 
-Fly.io is the initial deployment target because it can run a persistent container with a mounted volume and HTTPS. Its current Free Plan provides up to $5/month in usage credits, requires a payment card, and switches to pay-as-you-go when usage exceeds the credit. Persistent storage and regional machine pricing vary. This is not a guarantee of permanently free hosting. Check the provider's live pricing and set billing alerts before leaving the service running.
+SQLite memory is not encrypted by this package. Common secret-like files are skipped during repository import, but output redaction is best-effort and is not a substitute for secret management. Imports are bounded to 50 MB compressed, 100 MB extracted, 5,000 files and 1 MB per file. Large files and common generated/vendor folders are skipped. Imported snapshots do not automatically refresh when GitHub changes.
 
-1. Create a Fly.io account and open the Fly.io dashboard or install flyctl.
-2. Create a new app for the Code Intelligence Studio folder. Choose a globally unique app name, then replace the placeholder in fly.toml with that exact name.
-3. Create a 1 GB persistent volume in the London region named cis_data and attach it at /data. The configuration already declares the mount.
-4. Configure these secrets in the Fly app's Secrets section:
-   - APP_PASSWORD: a unique password of at least 14 characters.
-   - APP_SECRET: a random secret of at least 32 characters, used to sign session cookies.
-   - MCP_ACCESS_TOKEN: a separate random bearer token of at least 32 characters. This is only needed when using the optional MCP endpoint.
-5. Add a GitHub repository Actions secret named FLY_API_TOKEN containing a Fly deploy token. Keep it separate from APP_PASSWORD, APP_SECRET and MCP_ACCESS_TOKEN.
-6. Once this workflow has been merged into the repository's default branch (`main`), open the Actions tab, select **Deploy Code Intelligence Studio to Fly.io**, then choose **Run workflow**. GitHub only allows manual dispatch for workflows present on the default branch. GitHub's hosted runner builds and deploys from the Code Intelligence Studio folder; your laptop does not need to be online. Before the workflow reaches `main`, use the Fly dashboard or `flyctl deploy` to perform the first deployment.
-7. Wait for the /api/health check to pass, then open the app's HTTPS URL.
+## Fly.io cost and persistence
 
-Do not put these secrets in GitHub files, commits, build arguments or the repository. Store them only in the hosting provider's secret manager. Keep one machine running and retain the volume; deleting the volume deletes imported snapshots and memory.
+Fly.io hosting is usage-billed and is not guaranteed to be free. Check current provider pricing, payment requirements and billing alerts before deployment. The installer creates a 1 GB persistent volume in the selected region (default London, lhr). Keep the volume: deleting it deletes imported workspaces and memory. A single running machine is configured for persistent availability; it is not a high-availability multi-region deployment.
+
+## Manual deployment
+
+If not using the installer:
+
+1. Create a Fly app and replace the placeholder app name in fly.toml.
+2. Create a 1 GB volume named cis_data in the same region, mounted at /data.
+3. Set APP_PASSWORD (14+ characters), APP_SECRET (32+ random characters) and MCP_ACCESS_TOKEN (32+ random characters) as Fly secrets.
+4. Run fly deploy --remote-only from the Code Intelligence Studio folder.
+5. Wait for /api/health to report status=ok and configured=true.
+
+Never commit secrets, add them to build arguments or paste them into repository files.
 
 ## Android and Windows
 
-Open the HTTPS app URL in Chrome on Android. Use Chrome's menu and choose Install app or Add to Home screen. It then opens as a standalone PWA. No APK or local server is required. On Windows, open the same URL in Edge or Chrome; the interface adapts to the browser window.
+Open the HTTPS app URL in Chrome on Android and choose Install app or Add to Home screen. On Windows, open the same URL in Edge or Chrome and choose Install app. The PWA shell may be cached, but sign-in, repository operations, analysis and memory require an internet connection.
 
-The PWA shell can be cached for faster loading, but repository analysis, login and memory require an internet connection to the cloud service.
+## GitHub repository access
 
-## GitHub token
-
-To list private repositories, create a fine-grained personal access token limited to the repositories you need, with read-only Metadata and Contents permissions. Enter it only in the connection screen. It is held in that browser tab's session storage and is not written to the cloud workspace database. For public repositories, enter the owner and repository name directly without a token.
+To list private repositories, create a fine-grained personal access token limited to only the repositories needed, with read-only Metadata and Contents permissions. Enter it only in the connection screen. For public repositories, import by owner and repository name without a token.
 
 ## Optional MCP endpoint
 
-The cloud endpoint is https://YOUR-APP.fly.dev/mcp. It requires an HTTP Bearer token matching MCP_ACCESS_TOKEN. This endpoint is a stateless compatibility layer for the older JSON-RPC MCP lifecycle implemented in this package; it has not yet been validated against every 2026 MCP client. The PWA is the primary interface and does not depend on MCP client support.
-
-## Operational checklist
-
-- HTTPS is forced by the deployment configuration.
-- The app runs as a non-root container user.
-- The volume is mounted separately from the disposable container filesystem.
-- Password and token values are provided through the hosting provider's secret manager.
-- API requests and repository imports are bounded; no imported code is executed.
-- The cloud service is private and single-owner. Do not expose it as a shared team service without adding user accounts, workspace ownership and per-user authorization.
+The endpoint is https://YOUR-APP.fly.dev/mcp. It requires an HTTP Bearer token matching MCP_ACCESS_TOKEN. MCP compatibility has not been validated against every client. The Android PWA is the primary user interface and does not require an MCP client.

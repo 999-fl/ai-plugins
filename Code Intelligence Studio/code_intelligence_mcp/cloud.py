@@ -216,7 +216,7 @@ def _restore_workspace(workspace_id: str, base: Path) -> Path:
     try:
         metadata = json.loads(store.read_file(f"projects/{workspace_id}/metadata.json").decode("utf-8"))
         archive = store.read_file(f"projects/{workspace_id}/workspace.zip")
-    except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=404, detail="Workspace snapshot is unavailable or invalid.") from exc
     if not isinstance(metadata, dict) or metadata.get("workspace_id") != workspace_id:
         raise HTTPException(status_code=404, detail="Workspace metadata does not match its identifier.")
@@ -506,6 +506,7 @@ def import_github_repository(owner: str, repo: str, ref: str | None, token: str 
         return metadata
     except Exception:
         shutil.rmtree(stage, ignore_errors=True)
+        shutil.rmtree(final, ignore_errors=True)
         raise
     finally:
         archive.close()
